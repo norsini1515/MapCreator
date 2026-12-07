@@ -4,10 +4,6 @@ image: C:/Users/nicho/Documents/World Building/MapCreator/data/raw/baseland_1218
 class_run_scheme_configurations_path: C:/Users/nicho/Documents/World Building/MapCreator/config/class_run_scheme_configurations.yml
 class_registry_path: C:/Users/nicho/Documents/World Building/MapCreator/config/class_registry.yml
 out_dir: C:/Users/nicho/Documents/World Building/MapCreator/data/processed
-# image: P:/GitLab/orsin005/miscellaneous/MapCreator/data/raw/baseland_12182025_1.jpg
-# class_run_scheme_configurations_path: P:/GitLab/orsin005/miscellaneous/MapCreator/config/class_run_scheme_configurations.yml
-# class_registry_path: P:/GitLab/orsin005/miscellaneous/MapCreator/config/class_registry.yml
-# out_dir: P:/GitLab/orsin005/miscellaneous/MapCreator/data/processed
 xmin: 0
 ymin: 0
 xmax: 3800
