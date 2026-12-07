@@ -6,9 +6,9 @@ structured dataclasses instead of passing around raw dictionaries.
 Currently supported configs
 ---------------------------
 - ExtractConfig: world/image extraction parameters
-  (config/extract_base_world_configs.yml)
+  (worlds/<world>/config/extract_sketch.yml)
 - ClassConfig: vector/raster class + color configuration
-  (config/class_configurations.yml)
+  (mapcreator/resources/class_registry.yml)
 
 The public entry point is :func:`read_config_file`, which knows how
 to build the appropriate dataclass for each config type.
@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from mapcreator import log
-from mapcreator.globals import directories, configs
+from mapcreator.project import paths as directories, constants as configs
 
 logger = log.getLogger(__name__)
 
@@ -191,7 +191,7 @@ class ClassConfig:
 class ExtractConfig:
     """Configuration for the image/vector/raster extraction pipeline.
 
-    Mirrors the keys used in ``extract_base_world_configs.yml``.
+    Mirrors the keys used in ``worlds/<world>/config/extract_sketch.yml``.
     CLI flags may still override these values when building the
     runtime ``meta`` dict used by the pipeline.
     """
@@ -281,13 +281,13 @@ def resolve_config_path(path: Path | str | None, kind: ConfigKind) -> Path:
         
     # logger.info(f"{kind=}, {path=}")
     if kind == "extract":
-        p = directories.CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
+        p = directories.WORLD_CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
         # logger.info(f"Resolved extract config path: {path}")
     elif kind == "class_registry":
-        p = directories.CONFIG_DIR / configs.CLASS_REGISTRY_FILENAME
+        p = directories.RESOURCES_DIR / configs.CLASS_REGISTRY_FILENAME
         # logger.info(f"Resolved class registry config path: {path}")
     elif kind == "class_run_scheme":
-        p = directories.CONFIG_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
+        p = directories.RESOURCES_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
         # logger.info(f"Resolved class run scheme config path: {path}")
     else:
         logger.error(f"Unsupported config kind: {kind}")
@@ -314,14 +314,21 @@ def load_yaml(path: Path) -> Dict[str, Any]:
         return {}
 
 #--- Config builders ------------------------------------------------------
-def build_extract_config(raw: Dict[str, Any]) -> ExtractConfig:
-    """Convert raw dict from YAML into :class:`ExtractConfig`."""
+def build_extract_config(raw: Dict[str, Any], base_dir: Path | None = None) -> ExtractConfig:
+    """Convert raw dict from YAML into :class:`ExtractConfig`.
+
+    Relative paths in the YAML are resolved against ``base_dir`` (the YAML
+    file's folder), so a world config works wherever the repo is checked out.
+    """
 
     def _to_path(key: str, default: Path | None = None) -> Path | None:
         val = raw.get(key, default)
         if val in (None, ""):
             return None
-        return val if isinstance(val, Path) else Path(val)
+        p = val if isinstance(val, Path) else Path(val)
+        if base_dir is not None and not p.is_absolute():
+            p = (base_dir / p).resolve()
+        return p
 
     extract_cfg = ExtractConfig(
         image=_to_path("image"),
@@ -461,7 +468,7 @@ def read_config_file(
     raw = load_yaml(resolved)
     
     if kind == "extract":
-        return build_extract_config(raw)
+        return build_extract_config(raw, base_dir=resolved.parent)
 
     elif kind == "class_registry":
         reg = build_class_registry(raw)

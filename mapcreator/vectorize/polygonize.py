@@ -1,10 +1,10 @@
 """
-mapcreator/features/tracing/polygonize.py
+mapcreator/vectorize/polygonize.py
 
 Unified polygonization helpers.
 
 This module now delegates to the unified contour extraction + polygon
-assembly logic in ``contour_extraction``. The previous separate functions
+assembly logic in ``contours``. The previous separate functions
 ``contours_to_polygons`` and ``contours_to_polygons_with_holes`` are retained
 as thin wrappers for compatibility but internally reuse shared code.
 """
@@ -17,11 +17,11 @@ from shapely.ops import unary_union
 from shapely.geometry import Polygon, box, MultiPolygon
 from shapely.validation import explain_validity
 
-from mapcreator.globals.configs import MIN_POINTS, MIN_AREA
-from mapcreator.features.tracing.contour_extraction import ContourTree, _cnt_coords
+from mapcreator.project.constants import MIN_POINTS, MIN_AREA
+from mapcreator.vectorize.contours import ContourTree, _cnt_coords
 from mapcreator import log
-from mapcreator.features.tracing.geo_transform import apply_affine_to_gdf
-from mapcreator.globals.config_models import ExtractConfig
+from mapcreator.geo.transform import apply_affine_to_gdf
+from mapcreator.config.models import ExtractConfig
 
 logger = log.getLogger(__name__)
 
@@ -294,7 +294,7 @@ def extract_polygons_from_binary(bin_img,
     Returns (even_polys, odd_polys). If tracing_cfg.compute_extent_polygons is True,
     appends the extent/ocean polygon as (geometry, -1) to the odd list.
     """
-    from .contour_extraction import extract_contour_tree
+    from mapcreator.vectorize.contours import extract_contour_tree
 
     tree = extract_contour_tree(bin_img > 0, verbose=verbose)
     if verbose:
@@ -334,7 +334,7 @@ def extract_polygons_from_binary(bin_img,
 
 def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, verbose: bool|str = False) -> gpd.GeoDataFrame:
     """Convert a list of Shapely polygons (or (polygon, depth) tuples) to a GeoDataFrame."""
-    from mapcreator.globals.gdf_tools import to_gdf
+    from mapcreator.geo.gdf_tools import to_gdf
 
     # Support both tuples and plain geometries
     if polygons and isinstance(polygons[0], Polygon):
@@ -373,8 +373,8 @@ if __name__ == "__main__":
     import cv2
     import numpy as np
     from matplotlib import pyplot as plt
-    from mapcreator.globals.config_models import ExtractConfig
-    from mapcreator.features.tracing.contour_extraction import extract_contour_tree, _plot_contour_tree, contour_tree_diagnostics
+    from mapcreator.config.models import ExtractConfig
+    from mapcreator.vectorize.contours import extract_contour_tree, _plot_contour_tree, contour_tree_diagnostics
 
     # Example usage and test
     img = np.zeros((200, 200), dtype=np.uint8)

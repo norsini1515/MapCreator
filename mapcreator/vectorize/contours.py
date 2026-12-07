@@ -1,5 +1,5 @@
 """
-mapcreator/features/tracing/contour_extraction.py
+mapcreator/vectorize/contours.py
 
 Unified contour hierarchy extraction and polygon assembly.
 

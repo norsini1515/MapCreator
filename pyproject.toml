@@ -30,7 +30,7 @@ where = ["."]
 include = ["mapcreator*"]   # <-- include subpackages like mapcreator.cli
 
 [tool.setuptools.package-data]
-mapcreator = ["cli/*.yml"]
+mapcreator = ["resources/*.yml"]
 
 [project.scripts]
-mapc = "mapcreator.cli.cli:main"
+mapc = "mapcreator.cli.__main__:main"

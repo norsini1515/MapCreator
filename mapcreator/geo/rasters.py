@@ -1,5 +1,5 @@
 """
-mapcreator/features/tracing/rasters.py
+mapcreator/geo/rasters.py
 
 Raster creation and initialization from vector data.
 This module handles rasterization of land/water masks and initialization

@@ -1,2 +1,2 @@
-from . import globals
-from .globals import configs, directories, config_models
+from .project import constants, paths
+from .config import models

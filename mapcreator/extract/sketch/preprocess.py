@@ -104,7 +104,7 @@ Failure modes and remedies
 Example
 -------
         from pathlib import Path
-        from mapcreator.features.tracing.img_preprocess import process_image
+        from mapcreator.extract.sketch.preprocess import process_image
 
         land_mask, filled_path = process_image(
                 src_path=Path(".../my_scan.jpg"),
@@ -125,8 +125,8 @@ from pathlib import Path
 import os
 
 from mapcreator import log
-from mapcreator.globals.image_utility import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
-from mapcreator import directories as _dirs
+from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
+from mapcreator.project import paths as _dirs
 
 logger = log.getLogger(__name__)
 

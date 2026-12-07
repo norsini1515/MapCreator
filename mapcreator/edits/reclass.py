@@ -1,5 +1,5 @@
 """
-mapcreator/features/tracing/reclass.py
+mapcreator/edits/reclass.py
 
 Utilities to reclassify terrain/climate rasters after initial creation.
 
@@ -21,7 +21,7 @@ import rasterio
 from rasterio.features import rasterize
 
 from mapcreator import log
-from .rasters import _hex_to_rgb
+from mapcreator.geo.rasters import _hex_to_rgb
 
 logger = log.getLogger(__name__)
 

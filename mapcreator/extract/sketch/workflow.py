@@ -1,5 +1,5 @@
 """
-mapcreator/features/tracing/pipeline.py
+mapcreator/extract/sketch/workflow.py
 
 Tracing Pipeline
 ====================
@@ -46,17 +46,18 @@ import pandas as pd
 from shapely.geometry import box
 from matplotlib import pyplot as plt
 
-from .img_preprocess import process_image
-from .polygonize import extract_polygons_from_binary, polygons_to_gdf
-from .geo_transform import affine_from_meta
-from .rasters import build_class_raster
+from .preprocess import process_image
+from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygons_to_gdf
+from mapcreator.geo.transform import affine_from_meta
+from mapcreator.geo.rasters import build_class_raster
 
-from mapcreator import directories as _dirs
+from mapcreator.project import paths as _dirs
 from mapcreator import log
-from mapcreator.globals.image_utility import detect_dimensions
-from mapcreator.globals.gdf_tools import merge_gdfs
-from mapcreator.globals import configs, export_gdf, export_gdfs
-from mapcreator.globals.config_models import (
+from mapcreator.extract.sketch.image_utils import detect_dimensions
+from mapcreator.geo.gdf_tools import merge_gdfs
+from mapcreator.project import constants as configs
+from mapcreator.geo.exporters import export_gdf, export_gdfs
+from mapcreator.config.models import (
     ExtractConfig, ClassConfig, ClassDef,
     read_class_resolver_from_extract
 )

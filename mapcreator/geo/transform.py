@@ -1,5 +1,5 @@
 """
-mapcreator/features/tracing/geo_transform.py
+mapcreator/geo/transform.py
 
 Geo-transform utilities for pixel-to-world coordinate conversion.
 Set your continent extent once (e.g., 0..3500 “mi” each way) and everything lands in that world grid. Later you can reproject to a real CRS.
@@ -7,7 +7,7 @@ Set your continent extent once (e.g., 0..3500 “mi” each way) and everything 
 from affine import Affine
 import geopandas as gpd
 
-from mapcreator.globals.config_models import ExtractConfig
+from mapcreator.config.models import ExtractConfig
 
 def pixel_affine(width: int, height: int, *, xmin: float, ymin: float, xmax: float, ymax: float) -> Affine:
     sx = (xmax - xmin) / width

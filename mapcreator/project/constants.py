@@ -26,7 +26,7 @@ WATER_EXPORT_DEFS = {"file_name": "water.geojson"}
 #---------------------
 # CONFIGURATION FILES
 #---------------------
-IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME = 'extract_base_world_configs.yml'
+IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME = 'extract_sketch.yml'
 CLASS_REGISTRY_FILENAME = 'class_registry.yml'
 CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME = 'class_run_scheme_configurations.yml'
 
