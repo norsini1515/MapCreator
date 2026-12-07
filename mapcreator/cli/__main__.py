@@ -46,9 +46,7 @@ DEFAULT_CONFIG_FILE_PATH = directories.CONFIG_DIR / configs.IMAGE_TRACING_EXTRAC
 LOG_FILE_NAME = f"{configs.WORLD_NAME.replace(' ', '_')}_extract"
 
 
-# Named explicitly: under `python -m` this module is "__main__", outside the
-# "mapcreator" family that configure_logging sets up.
-logger = log.getLogger("mapcreator.cli")
+logger = log.getLogger(__name__)
 
 
 def configure_logging(verbose: bool = False, to_file: bool = True) -> None:
@@ -63,13 +61,16 @@ def configure_logging(verbose: bool = False, to_file: bool = True) -> None:
         log_dir=directories.LOGS_DIR if to_file else None,
         filename=f"{LOG_FILE_NAME}_{datetime.now():%Y%m%d_%H%M%S}",
         file_format="flat",
+        # Under `python -m mapcreator.cli` this module's logger is "__main__".
+        include=["__main__"],
     )
 
 
 def enable_debug_logging() -> None:
     """Lower the mapcreator logger to DEBUG after configure_logging (e.g. when a
     YAML config turns verbose on)."""
-    logging.getLogger("mapcreator").setLevel(log.DEBUG)
+    for name in ("mapcreator", "__main__"):
+        logging.getLogger(name).setLevel(log.DEBUG)
 
 # --- SUBCOMMAND ---
 @app.command("extract-all")

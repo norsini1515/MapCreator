@@ -277,9 +277,16 @@ Call once, at the entry point.
 | `filename`    | `None`   | file name; defaults to `<name>.log`; `.log` appended if missing |
 | `file_format` | `"json"` | `"json"` (structured) or `"flat"` (human text)       |
 | `schema`      | default  | override the JSON field set                          |
+| `include`     | `()`     | other logger names that share this setup (same handlers, file, level), e.g. `["__main__"]` |
 
 At least one output is required: `console=False` with no `log_dir` raises
 `ValueError`, since messages would have nowhere to go.
+
+`include` is for loggers outside the `name` family. The common case is a
+module run with `python -m`: there `getLogger(__name__)` returns `"__main__"`,
+which is not under `name`, so its messages would go nowhere. Passing
+`include=["__main__"]` gives it the same output. A later `configure` call
+replaces the setup of every logger it names.
 
 ### Python warnings
 

@@ -37,6 +37,7 @@ Design notes: log_readme.md, "Technical notes".
 """
 
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -168,6 +169,25 @@ def getLogger(name: str) -> _SemanticLogger:
     return _SemanticLogger(base, {})
 
 
+def attach_handlers(base: logging.Logger, handlers: list[logging.Handler],
+                    level: int) -> None:
+    """Make `handlers` the only output of `base`, at `level`.
+
+    Starts clean: removes whatever is attached (including the do-nothing
+    handler from getLogger, or the setup from an earlier configure call).
+    close() releases any open log file; removing a handler alone doesn't.
+    Then stops messages at `base` instead of also passing them up to Python's
+    root logger, which would print a second, plain copy to the console.
+    """
+    for h in list(base.handlers):
+        base.removeHandler(h)
+        h.close()
+    base.setLevel(level)
+    for h in handlers:
+        base.addHandler(h)
+    base.propagate = False
+
+
 def configure(
     name: str,
     level: int = INFO,
@@ -176,6 +196,7 @@ def configure(
     filename: str | None = None,
     file_format: str = "json",
     schema: dict[str, FieldSpec] | None = None,
+    include: Iterable[str] = (),
 ) -> _SemanticLogger:
     """Set up where the `name` logger and all its children send messages.
 
@@ -196,6 +217,11 @@ def configure(
     still prints them as usual unless console=True already showed them.
     There is one of each hook per program, so if configure() runs for more
     than one logger name, the last call gets them.
+
+    include lists other logger names that should share this setup: the same
+    handlers, file and level. Use it for loggers outside the `name` family,
+    for example "__main__" when a module runs with `python -m`, where
+    getLogger(__name__) gives "__main__" and would otherwise print nothing.
     """
     # Check the arguments first, so a mistake fails right away instead of
     # leaving the logger half set up.
@@ -209,20 +235,12 @@ def configure(
         file_formatter = _make_file_formatter(file_format, schema)
 
     base = logging.getLogger(name)
-
-    # Start clean: remove whatever is attached (including the do-nothing
-    # handler from getLogger, or the setup from an earlier configure call).
-    # close() releases any open log file; removing a handler alone doesn't.
-    for h in list(base.handlers):
-        base.removeHandler(h)
-        h.close()
-
-    base.setLevel(level)
+    handlers: list[logging.Handler] = []
 
     if console:
         sh = logging.StreamHandler()
         sh.setFormatter(ColorFormatter())
-        base.addHandler(sh)
+        handlers.append(sh)
 
     if log_dir is not None:
         log_dir = Path(log_dir)
@@ -234,11 +252,12 @@ def configure(
 
         fh = logging.FileHandler(log_dir / filename)
         fh.setFormatter(file_formatter)
-        base.addHandler(fh)
+        handlers.append(fh)
 
-    # Stop messages here instead of also passing them up to Python's root
-    # logger, which would print a second, plain copy to the console.
-    base.propagate = False
+    # Every logger in the setup gets the same handler objects, so they share
+    # one console stream and one open file.
+    for logger_name in dict.fromkeys([name, *include]):
+        attach_handlers(logging.getLogger(logger_name), handlers, level)
 
     _hooks.route_warnings(list(base.handlers), level, console)
     _hooks.route_uncaught(base, console)
