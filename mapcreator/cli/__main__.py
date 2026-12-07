@@ -18,7 +18,6 @@ Usage examples:
 # mapcreator/cli/__main__.py
 from pathlib import Path
 from typing import Optional, Dict, Any
-import logging
 
 import typer, yaml
 from datetime import datetime
@@ -42,35 +41,50 @@ from mapcreator.features.tracing.reclass import burn_polygons_into_class_raster,
 
 # DEFAULT_CONFIG_FILE_PATH
 DEFAULT_CONFIG_FILE_PATH = directories.CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
-# LOG_FILE_NAME
-LOG_FILE_NAME = f"{configs.WORLD_NAME.replace(' ', '_')}_extract"
-
+# Log files: LOGS_DIR/<process>/<world>-<process>_<timestamp>.log
+# One folder per kind of run (extract-all, paint, ...), one file per run.
+WORLD_TAG = configs.WORLD_NAME.replace(" ", "_")
 
 logger = log.getLogger(__name__)
 
 
-def configure_logging(verbose: bool = False, to_file: bool = True) -> None:
-    """Send all mapcreator.* loggers to the console and, by default, a log file.
+def run_log_path(process_name: str, run_timestamp: str) -> tuple[Path, str]:
+    """Folder and file name for one run's log, e.g.
+    (LOGS_DIR/extract-all, "Ettrial-extract-all_20261207_074800")."""
+    return directories.LOGS_DIR / process_name, f"{WORLD_TAG}-{process_name}_{run_timestamp}"
 
-    The file is one per run, named <world>_extract_<timestamp>.log in LOGS_DIR.
-    verbose=True lowers the level to DEBUG so setting_config records show.
+
+def yaml_verbose(config: Path | None) -> bool:
+    """Read only the `verbose` key from an extract YAML, without logging.
+
+    Lets a command settle its log level before configure_logging, so
+    logging is configured once per run with the right level.
     """
+    if config is None or not Path(config).is_file():
+        return False
+    with Path(config).open("r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+    return bool(raw.get("verbose", False))
+
+
+def configure_logging(process_name: str, verbose: bool = False, to_file: bool = True) -> None:
+    """Configure logging for this run. Call exactly once, first thing in a command.
+
+    Sends all mapcreator.* loggers (and this module under `python -m`) to the
+    console and, by default, to this run's own log file (see run_log_path).
+    verbose=True sets the level to DEBUG so setting_config records show.
+    """
+    log_dir, filename = run_log_path(process_name, f"{datetime.now():%Y%m%d_%H%M%S}")
     log.configure(
         "mapcreator",
         level=log.DEBUG if verbose else log.INFO,
-        log_dir=directories.LOGS_DIR if to_file else None,
-        filename=f"{LOG_FILE_NAME}_{datetime.now():%Y%m%d_%H%M%S}",
+        log_dir=log_dir if to_file else None,
+        filename=filename,
         file_format="flat",
         # Under `python -m mapcreator.cli` this module's logger is "__main__".
         include=["__main__"],
     )
 
-
-def enable_debug_logging() -> None:
-    """Lower the mapcreator logger to DEBUG after configure_logging (e.g. when a
-    YAML config turns verbose on)."""
-    for name in ("mapcreator", "__main__"):
-        logging.getLogger(name).setLevel(log.DEBUG)
 
 # --- SUBCOMMAND ---
 @app.command("extract-all")
@@ -126,12 +140,10 @@ def extract_all(
 
     '''
     # Set up the logging configuration
-    configure_logging(verbose)
+    configure_logging("extract-all", verbose=verbose or yaml_verbose(config))
 
     # Load YAML into a typed ExtractConfig, then merge with CLI flags
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
-    if tracing_cfg.verbose:
-        enable_debug_logging()
 
     if tracing_cfg.verbose:
         logger.info("Resolved configuration:")
@@ -161,7 +173,7 @@ def extract_all(
 
 @app.command("test")
 def test():
-    configure_logging(to_file=False)
+    configure_logging("test", to_file=False)
     logger.success("Test command executed successfully!")
 
 @app.command("extract-image")
@@ -179,7 +191,7 @@ def extract_image(
     It writes a centerline outline PNG and a filled land-mask PNG.
     """
 
-    configure_logging(to_file=False)
+    configure_logging("extract-image", verbose=yaml_verbose(config))
 
     # Load configuration from YAML into ExtractConfig, then normalize
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
@@ -215,11 +227,9 @@ def extract_vector(
 ):
     """Extract only vector products (land, waterbody, merged polygons)."""
 
-    configure_logging()
+    configure_logging("extract-vector", verbose=yaml_verbose(config))
 
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
-    if tracing_cfg.verbose:
-        enable_debug_logging()
    
     logger.info("Resolved configuration (extract-vector):")
     for k, v in tracing_cfg.__dict__.items():
@@ -275,11 +285,9 @@ def extract_raster(
 ):
     """Extract only class rasters (world/terrain/climate) from the image."""
 
-    configure_logging()
+    configure_logging("extract-raster", verbose=yaml_verbose(config))
 
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
-    if tracing_cfg.verbose:
-        enable_debug_logging()
     
     if tracing_cfg.verbose:
         logger.setting_config("Resolved configuration (extract-raster):")
@@ -312,7 +320,7 @@ def recolor(
     Example call:
         mapcreator recolor path/to/terrain_class_map.tif --section terrain --config path/to/raster_classifications.yml
     """
-    configure_logging(to_file=False)
+    configure_logging("recolor")
     # For recolor we still want a raw YAML dict, not ExtractConfig
     cfg: Dict[str, Any]
     if not config:
@@ -338,7 +346,7 @@ def paint(
     overwrite: bool = typer.Option(False, "--overwrite", help="Edit raster in place."),
 ):
     """Burn polygons into an existing class raster as a specific class label/ID."""
-    configure_logging(to_file=False)
+    configure_logging("paint")
     # For paint we still want a raw YAML dict, not ExtractConfig
     try:
         logger.info(f"Loading config from {config}...")
