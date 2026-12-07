@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "MapCreator"
-version = "0.1.3"
+version = "1.2.0"
 description = "A Python package for creating and visualizing maps."
 readme = "README.md"
 authors = [{ name = "Nicholas Orsini", email = "norsini1515@gmail.com" }]
