@@ -1,7 +1,9 @@
-from mapcreator.globals.logutil import info, process_step, error, setting_config, success, warn
+from mapcreator import log
 from pathlib import Path
 import numpy as np
 import cv2
+
+logger = log.getLogger(__name__)
 
 def flood_fill_img(img_array: np.ndarray, seedPoint=(0, 0)) -> np.ndarray:
     """
@@ -63,7 +65,7 @@ def write_image(
 
     # Optionally remove existing file to avoid odd caching behaviors
     if overwrite and p.exists():
-        warn(f"Overwriting existing image: {p.resolve()}")
+        logger.warn(f"Overwriting existing image: {p.resolve()}")
         #delete the existing file
         p.unlink()
         assert not p.exists(), f"unlink failed; file still exists: {p}"
@@ -73,7 +75,7 @@ def write_image(
     if not ok or not p.exists():
         raise IOError(f"Failed to write image: {p.resolve()}")
     if log:
-        success(f"{message or 'Wrote image'}: {p.resolve()}")
+        logger.success(f"{message or 'Wrote image'}: {p.resolve()}")
     return p
 
 def is_binary_image(img: np.ndarray, *, tol: int = 3, mid_fraction_max: float = 0.005) -> bool:
@@ -94,7 +96,7 @@ def is_binary_image(img: np.ndarray, *, tol: int = 3, mid_fraction_max: float = 
         arr = img
 
     vals = np.unique(arr)
-    info(f"Unique values in image for binary check: {vals}")
+    logger.info(f"Unique values in image for binary check: {vals}")
     if vals.size == 0:
         return False
 
@@ -107,7 +109,7 @@ def is_binary_image(img: np.ndarray, *, tol: int = 3, mid_fraction_max: float = 
     # 2) Allow tiny proportion of mid-tones as noise/anti-aliasing
     mid = (arr > tol) & (arr < (255 - tol))
     mid_frac = float(mid.mean())
-    setting_config(f"Near-binary check: tol={tol}, mid-tone fraction={mid_frac:.6f}")
+    logger.setting_config(f"Near-binary check: tol={tol}, mid-tone fraction={mid_frac:.6f}")
     return mid_frac <= float(mid_fraction_max)
 
 def bool_to_u8(mask: np.ndarray) -> np.ndarray:
@@ -154,9 +156,9 @@ def detect_dimensions(img_path: Path | str) -> tuple[int, int]:
             raise FileNotFoundError(img_path)
         h, w = _probe.shape[:2]
         h, w = int(h), int(w)
-        info(f"Auto-detected image size: {w}x{h}")
+        logger.info(f"Auto-detected image size: {w}x{h}")
     except Exception as e:
-        error(f"Failed to detect image dimensions from {img_path}: {e}")
+        logger.error(f"Failed to detect image dimensions from {img_path}: {e}")
         raise
     
     return (w, h)

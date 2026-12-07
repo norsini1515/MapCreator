@@ -1,11 +1,10 @@
 from pathlib import Path
 
-from cv2 import add
-from mapcreator.globals.logutil import (
-    info, process_step, error, setting_config, success
-)
+from mapcreator import log
 import geopandas as gpd
 import datetime
+
+logger = log.getLogger(__name__)
 
 def export_gdf(gdf: gpd.GeoDataFrame, path: Path, verbose:bool|str=False, add_time_stamp:bool=False) -> None:
     if add_time_stamp:
@@ -19,7 +18,7 @@ def export_gdf(gdf: gpd.GeoDataFrame, path: Path, verbose:bool|str=False, add_ti
     if not driver:
         raise ValueError(f"Unsupported extension: {ext}")
     if verbose in (True, "info", "debug"):
-        process_step(f"Exporting GeoDataFrame to {path} using driver {driver}...")
+        logger.process_step(f"Exporting GeoDataFrame to {path} using driver {driver}...")
     
     gdf.to_file(path, driver=driver)
 

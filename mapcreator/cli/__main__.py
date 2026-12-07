@@ -18,6 +18,8 @@ Usage examples:
 # mapcreator/cli/__main__.py
 from pathlib import Path
 from typing import Optional, Dict, Any
+import logging
+
 import typer, yaml
 from datetime import datetime
 
@@ -32,7 +34,7 @@ app = typer.Typer(no_args_is_help=True)
 
 # import AFTER helpers so the module loads cleanly
 from mapcreator.features.tracing import pipeline as tracing_pipeline
-from mapcreator.globals.logutil import Logger, info, warn, error, success, process_step, setting_config
+from mapcreator import log
 from mapcreator.globals import directories, configs, export_gdfs
 from mapcreator.globals.config_models import ExtractConfig, read_config_file
 from mapcreator.features.tracing.reclass import burn_polygons_into_class_raster, apply_palette_from_yaml
@@ -41,17 +43,33 @@ from mapcreator.features.tracing.reclass import burn_polygons_into_class_raster,
 # DEFAULT_CONFIG_FILE_PATH
 DEFAULT_CONFIG_FILE_PATH = directories.CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
 # LOG_FILE_NAME
-LOG_FILE_NAME =  f"{configs.WORLD_NAME.replace(' ', '_')}_extract.log"
+LOG_FILE_NAME = f"{configs.WORLD_NAME.replace(' ', '_')}_extract"
 
 
-def _resolve_log_path() -> Path:
-    '''
-    Resolve the log file path from the config or defaults.
-    '''
-    # default under out_dir/logs (fallback to project ./logs if out_dir missing)
-    base = directories.LOGS_DIR
-    base.mkdir(parents=True, exist_ok=True)
-    return base / f"{LOG_FILE_NAME}{datetime.now():%Y%m%d_%H%M%S}.log"
+# Named explicitly: under `python -m` this module is "__main__", outside the
+# "mapcreator" family that configure_logging sets up.
+logger = log.getLogger("mapcreator.cli")
+
+
+def configure_logging(verbose: bool = False, to_file: bool = True) -> None:
+    """Send all mapcreator.* loggers to the console and, by default, a log file.
+
+    The file is one per run, named <world>_extract_<timestamp>.log in LOGS_DIR.
+    verbose=True lowers the level to DEBUG so setting_config records show.
+    """
+    log.configure(
+        "mapcreator",
+        level=log.DEBUG if verbose else log.INFO,
+        log_dir=directories.LOGS_DIR if to_file else None,
+        filename=f"{LOG_FILE_NAME}_{datetime.now():%Y%m%d_%H%M%S}",
+        file_format="flat",
+    )
+
+
+def enable_debug_logging() -> None:
+    """Lower the mapcreator logger to DEBUG after configure_logging (e.g. when a
+    YAML config turns verbose on)."""
+    logging.getLogger("mapcreator").setLevel(log.DEBUG)
 
 # --- SUBCOMMAND ---
 @app.command("extract-all")
@@ -107,28 +125,29 @@ def extract_all(
 
     '''
     # Set up the logging configuration
-    log_path = _resolve_log_path()
-    logger = Logger(logfile_path=log_path)
+    configure_logging(verbose)
 
     # Load YAML into a typed ExtractConfig, then merge with CLI flags
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
+    if tracing_cfg.verbose:
+        enable_debug_logging()
 
     if tracing_cfg.verbose:
-        info("Resolved configuration:")
+        logger.info("Resolved configuration:")
         for k, v in tracing_cfg.__dict__.items():
-            setting_config(f"  {k}: {v}")
+            logger.setting_config(f"  {k}: {v}")
 
     # Resolve image and out dir from meta (already merged)
     img = Path(tracing_cfg.image) if tracing_cfg.image else None
     out = Path(tracing_cfg.out_dir) if tracing_cfg.out_dir else None
 
     if dry_run:
-        info("Resolved configuration:")
-        for k, v in tracing_cfg.__dict__.items(): setting_config(f"  {k}: {v}")
+        logger.info("Resolved configuration:")
+        for k, v in tracing_cfg.__dict__.items(): logger.setting_config(f"  {k}: {v}")
         raise typer.Exit()
 
     if not img or not out:
-        error("image and out_dir are required (via YAML or flags).")
+        logger.error("image and out_dir are required (via YAML or flags).")
         raise typer.Exit(code=2)
 
     out.mkdir(parents=True, exist_ok=True)
@@ -136,14 +155,13 @@ def extract_all(
     # Run full image -> vector -> raster pipeline
     results = tracing_pipeline.extract_all(image=img, tracing_cfg=tracing_cfg, out_dir=out)
     for k, v in results.items():
-        info(f"{k}: {v}")
-    success(f"Extraction completed successfully!, Outputs in: {out}")
-
-    logger.teardown()
+        logger.info(f"{k}: {v}")
+    logger.success(f"Extraction completed successfully!, Outputs in: {out}")
 
 @app.command("test")
 def test():
-    success("Test command executed successfully!")
+    configure_logging(to_file=False)
+    logger.success("Test command executed successfully!")
 
 @app.command("extract-image")
 def extract_image(
@@ -160,6 +178,8 @@ def extract_image(
     It writes a centerline outline PNG and a filled land-mask PNG.
     """
 
+    configure_logging(to_file=False)
+
     # Load configuration from YAML into ExtractConfig, then normalize
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
    
@@ -168,16 +188,16 @@ def extract_image(
     out = Path(tracing_cfg.out_dir) if tracing_cfg.out_dir else None
 
     if not img or not out:
-        error("image and out_dir are required (via YAML for extract-image).")
+        logger.error("image and out_dir are required (via YAML for extract-image).")
         raise typer.Exit(code=2)
 
     out.mkdir(parents=True, exist_ok=True)
 
     # Preprocess image and write diagnostic PNGs; return value is the land mask
     land_mask = tracing_pipeline.extract_image(image=img, tracing_cfg=tracing_cfg, out_dir=out)
-    info(f"Extracted land mask with shape {land_mask.shape} into {out}")
+    logger.info(f"Extracted land mask with shape {land_mask.shape} into {out}")
 
-    success("Image extraction completed successfully!")
+    logger.success("Image extraction completed successfully!")
 
 
 @app.command("extract-vector")
@@ -194,18 +214,18 @@ def extract_vector(
 ):
     """Extract only vector products (land, waterbody, merged polygons)."""
 
-    log_path = _resolve_log_path()
-    logger = Logger(logfile_path=log_path)
+    configure_logging()
 
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
+    if tracing_cfg.verbose:
+        enable_debug_logging()
    
-    info("Resolved configuration (extract-vector):")
+    logger.info("Resolved configuration (extract-vector):")
     for k, v in tracing_cfg.__dict__.items():
-        setting_config(f"  {k}: {v}")
+        logger.setting_config(f"  {k}: {v}")
 
     if not tracing_cfg.image or not tracing_cfg.out_dir:
-        error("image and out_dir are required (via YAML or flags).")
-        logger.teardown()
+        logger.error("image and out_dir are required (via YAML or flags).")
         raise typer.Exit(code=2)
 
     tracing_cfg.out_dir.mkdir(parents=True, exist_ok=True)
@@ -222,7 +242,7 @@ def extract_vector(
     
     if build_labels:
         if tracing_cfg.verbose:
-            process_step("Building vector labels from class registry...")
+            logger.process_step("Building vector labels from class registry...")
         
         merged_vector_gdfs = tracing_pipeline.label_and_merge_by_section(
                                 tracing_cfg=tracing_cfg,
@@ -238,10 +258,9 @@ def extract_vector(
 
     if tracing_cfg.verbose:
         for k, v in results.items():
-            info(f"{k}: {v}")
+            logger.info(f"{k}: {v}")
 
-    success(f"Vector extraction completed successfully!, Outputs in: {tracing_cfg.out_dir}")
-    logger.teardown()
+    logger.success(f"Vector extraction completed successfully!, Outputs in: {tracing_cfg.out_dir}")
 
 
 @app.command("extract-raster")
@@ -255,19 +274,19 @@ def extract_raster(
 ):
     """Extract only class rasters (world/terrain/climate) from the image."""
 
-    log_path = _resolve_log_path()
-    logger = Logger(logfile_path=log_path)
+    configure_logging()
 
     tracing_cfg = read_config_file(config, kind="extract")  # type: ignore[arg-type]
+    if tracing_cfg.verbose:
+        enable_debug_logging()
     
     if tracing_cfg.verbose:
-        setting_config("Resolved configuration (extract-raster):")
+        logger.setting_config("Resolved configuration (extract-raster):")
         for k, v in tracing_cfg.__dict__.items():
-            setting_config(f"  {k}: {v}")
+            logger.setting_config(f"  {k}: {v}")
 
     if not tracing_cfg.image or not tracing_cfg.out_dir:
-        error("image and out_dir are required (via YAML or flags).")
-        logger.teardown()
+        logger.error("image and out_dir are required (via YAML or flags).")
         raise typer.Exit(code=2)
 
     tracing_cfg.out_dir.mkdir(parents=True, exist_ok=True)
@@ -277,10 +296,9 @@ def extract_raster(
                                                tracing_cfg=tracing_cfg, 
                                                out_dir=tracing_cfg.out_dir)
     for k, v in results.items():
-        info(f"{k}: {v}")
+        logger.info(f"{k}: {v}")
 
-    success(f"Raster extraction completed successfully!, Outputs in: {tracing_cfg.out_dir}")
-    logger.teardown()
+    logger.success(f"Raster extraction completed successfully!, Outputs in: {tracing_cfg.out_dir}")
 
 
 @app.command("recolor")
@@ -293,17 +311,18 @@ def recolor(
     Example call:
         mapcreator recolor path/to/terrain_class_map.tif --section terrain --config path/to/raster_classifications.yml
     """
+    configure_logging(to_file=False)
     # For recolor we still want a raw YAML dict, not ExtractConfig
     cfg: Dict[str, Any]
     if not config:
         cfg = {}
     else:
         try:
-            info(f"Loading config from {config}...")
+            logger.info(f"Loading config from {config}...")
             with config.open("r", encoding="utf-8") as f:
                 cfg = yaml.safe_load(f) or {}
         except FileNotFoundError:
-            error(f"(config not found at {config}; using defaults where possible)")
+            logger.error(f"(config not found at {config}; using defaults where possible)")
             cfg = {}
     apply_palette_from_yaml(raster, cfg, section)
 
@@ -318,13 +337,14 @@ def paint(
     overwrite: bool = typer.Option(False, "--overwrite", help="Edit raster in place."),
 ):
     """Burn polygons into an existing class raster as a specific class label/ID."""
+    configure_logging(to_file=False)
     # For paint we still want a raw YAML dict, not ExtractConfig
     try:
-        info(f"Loading config from {config}...")
+        logger.info(f"Loading config from {config}...")
         with config.open("r", encoding="utf-8") as f:
             cfg: Dict[str, Any] = yaml.safe_load(f) or {}
     except FileNotFoundError:
-        error(f"(config not found at {config}; using defaults where possible)")
+        logger.error(f"(config not found at {config}; using defaults where possible)")
         cfg = {}
     burn_polygons_into_class_raster(
         raster_path=raster,

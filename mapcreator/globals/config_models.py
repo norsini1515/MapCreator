@@ -22,8 +22,10 @@ from pathlib import Path
 
 import yaml
 
-from mapcreator.globals.logutil import info, process_step, success, warn, error
+from mapcreator import log
 from mapcreator.globals import directories, configs
+
+logger = log.getLogger(__name__)
 
 Parity = Literal["odd", "even", "none"]
 
@@ -132,7 +134,7 @@ class RunSchemeConfig:
 
         # Fallback: let callers use the section's default definition in the
         # registry, which is stored under DEFAULT_CLASS_ID (-1).
-        warn(
+        logger.warn(
             f"Missing run scheme mapping for section='{section}', parity='{parity}'. "
             f"Falling back to DEFAULT_CLASS_ID={DEFAULT_CLASS_ID}."
         )
@@ -274,41 +276,41 @@ def resolve_config_path(path: Path | str | None, kind: ConfigKind) -> Path:
         if p.exists():
             return p
         else:
-            error(f"Provided {kind} Config path does not exist: {p}")
+            logger.error(f"Provided {kind} Config path does not exist: {p}")
             raise ValueError(f"{kind} Config path does not exist: {p}")
         
-    # info(f"{kind=}, {path=}")
+    # logger.info(f"{kind=}, {path=}")
     if kind == "extract":
         p = directories.CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
-        # info(f"Resolved extract config path: {path}")
+        # logger.info(f"Resolved extract config path: {path}")
     elif kind == "class_registry":
         p = directories.CONFIG_DIR / configs.CLASS_REGISTRY_FILENAME
-        # info(f"Resolved class registry config path: {path}")
+        # logger.info(f"Resolved class registry config path: {path}")
     elif kind == "class_run_scheme":
         p = directories.CONFIG_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
-        # info(f"Resolved class run scheme config path: {path}")
+        # logger.info(f"Resolved class run scheme config path: {path}")
     else:
-        error(f"Unsupported config kind: {kind}")
+        logger.error(f"Unsupported config kind: {kind}")
         raise ValueError(f"{kind} Config path does not exist: {p}")
 
     if not p.exists():
-        error(f"{kind} Config path does not exist: {p}")
+        logger.error(f"{kind} Config path does not exist: {p}")
         raise ValueError(f"{kind} Config path does not exist: {p}")
     return p
 
 def load_yaml(path: Path) -> Dict[str, Any]:
     """Load YAML file, returning an empty dict on failure with logging."""
     try:
-        info(f"Loading config from {path}...")
+        logger.info(f"Loading config from {path}...")
         with path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
-        info(f"Using config: {path}")
+        logger.info(f"Using config: {path}")
         return dict(data)
     except FileNotFoundError:
-        error(f"Config not found at {path}; using defaults where possible.")
+        logger.error(f"Config not found at {path}; using defaults where possible.")
         return {}
     except Exception as exc:  # pragma: no cover - defensive
-        error(f"Failed to load YAML config at {path}: {exc}")
+        logger.error(f"Failed to load YAML config at {path}: {exc}")
         return {}
 
 #--- Config builders ------------------------------------------------------
@@ -445,11 +447,11 @@ def read_config_file(
     
     if kind == "class_configs":
         class_reg_path = resolve_config_path(path, "class_registry")
-        info(f"Loaded class registry from {class_reg_path}")
+        logger.info(f"Loaded class registry from {class_reg_path}")
         class_reg_raw = load_yaml(class_reg_path)
         
         class_run_scheme_path = resolve_config_path(path, "class_run_scheme")
-        info(f"Loaded class run scheme from {class_run_scheme_path}")
+        logger.info(f"Loaded class run scheme from {class_run_scheme_path}")
         class_run_scheme_raw = load_yaml(class_run_scheme_path)
 
 
@@ -463,12 +465,12 @@ def read_config_file(
 
     elif kind == "class_registry":
         reg = build_class_registry(raw)
-        info(f"Loaded class registry from {resolved}")
+        logger.info(f"Loaded class registry from {resolved}")
         return reg
     
     elif kind == "class_run_scheme":
         scheme = build_run_scheme_config(raw)
-        info(f"Loaded class run scheme from {resolved}")
+        logger.info(f"Loaded class run scheme from {resolved}")
         return scheme
 
     # Defensive; Literal typing should prevent this
@@ -488,29 +490,29 @@ if __name__ == "__main__":
     """
     from pprint import pprint
     try:
-        info("Testing read_config_file for 'extract'...")
+        logger.info("Testing read_config_file for 'extract'...")
         extract_cfg = read_config_file(None, kind="extract")
         print("-"*100)
         print("ExtractConfig summary:")
         pprint(extract_cfg.__dict__)
         print('-'*100, sep='\n')
     # ------------------------------------------------------------------
-        info("Testing ClassConfig construction from ExtractConfig...")
+        logger.info("Testing ClassConfig construction from ExtractConfig...")
         # class_cfg = read_class_resolver_from_extract(extract_cfg)
         class_cfg = read_config_file(None, kind="class_configs")
-        success("ClassConfig loaded successfully from ExtractConfig.")
+        logger.success("ClassConfig loaded successfully from ExtractConfig.")
         print("-"*100)
         
         print("ClassConfig summary:")
         pprint(class_cfg.__dict__)
         print('-'*100, sep='\n')
 
-        # process_step("Resolving class for section='base', parity='odd'...")
+        # logger.process_step("Resolving class for section='base', parity='odd'...")
         # section_id, section_class = class_cfg.resolve(section="base", parity="odd")
         # print(f"{section_id=}, {section_class=}")
         # print('-'*100, sep='\n')
 
-        # process_step("Getting even and odd defs...")
+        # logger.process_step("Getting even and odd defs...")
         # even_defs, odd_defs = class_cfg.get_even_odd_configs()
         # print("Even defs:")
         # pprint(even_defs)
@@ -518,7 +520,7 @@ if __name__ == "__main__":
         # pprint(odd_defs)
         # print('-'*100, sep='\n')
 
-        process_step("Getting run scheme sections...")
+        logger.process_step("Getting run scheme sections...")
         print(class_cfg.get_run_scheme_sections())
         print('-'*100, sep='\n')
 
@@ -532,29 +534,29 @@ if __name__ == "__main__":
         # for section_classification in class_cfg.get_run_scheme_sections():
         #     even_id, even_def = even_defs[section_classification]
         #     odd_id, odd_def = odd_defs[section_classification]
-        #     info(f"[{section_classification}] even -> {even_id} ({even_def.name})")
-        #     info(f"[{section_classification}]  odd -> {odd_id} ({odd_def.name})")
+        #     logger.info(f"[{section_classification}] even -> {even_id} ({even_def.name})")
+        #     logger.info(f"[{section_classification}]  odd -> {odd_id} ({odd_def.name})")
         #     print()
 
     # ------------------------------------------------------------------
-    #     info("Testing read_config_file for 'class_registry'...")
+    #     logger.info("Testing read_config_file for 'class_registry'...")
     #     class_registry_cfg = read_config_file(None, kind="class_registry")
     #     print("ClassConfig summary:")
     #     pprint(class_registry_cfg.__dict__)
     #     print('-'*100)
     #      ------------------------------------------------------------------
-    #     info("Testing read_config_file for 'class_run_scheme'...")
+    #     logger.info("Testing read_config_file for 'class_run_scheme'...")
     #     scheme = read_config_file(None, kind="class_run_scheme")
     #     print("RunSchemeConfig summary:")
     #     pprint(scheme.__dict__)
     #     print('-'*100)
     #     # ------------------------------------------------------------------
         
-    #     info("Testing ClassConfig construction...")
+    #     logger.info("Testing ClassConfig construction...")
     #     resolver = build_class_resolver(registry=class_registry_cfg, scheme=scheme)
     #     # print("ClassConfig summary:")
     #     # print(resolver)
 
     except Exception as exc:
-        error(f"Config models self-test failed: {exc}")
+        logger.error(f"Config models self-test failed: {exc}")
 

@@ -124,9 +124,11 @@ import numpy as np
 from pathlib import Path
 import os
 
-from mapcreator.globals.logutil import info, process_step, error, setting_config, success, warn
+from mapcreator import log
 from mapcreator.globals.image_utility import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
 from mapcreator import directories as _dirs
+
+logger = log.getLogger(__name__)
 
 def show_step(title: str, 
                img: np.ndarray, 
@@ -195,7 +197,7 @@ def closing_bool(mask: np.ndarray, ksize: int) -> np.ndarray:
             fp = morph.footprint_rectangle((ksize, ksize))  # skimage >= 0.23
         except Exception as e:
             fp = morph.square(int(ksize))                      # fallback
-            error(f"Using square footprint for closing due to error: {e}")
+            logger.error(f"Using square footprint for closing due to error: {e}")
         return morph.closing(mask, fp)
     except Exception:
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (int(ksize), int(ksize)))
@@ -388,8 +390,8 @@ def trace_centerline_from_file(
       - skeletonize to centerline
       - prune very short spurs (light)
     """
-    process_step("Centerline outline export (experimental)")
-    info(f"Reading: {img_path}")
+    logger.process_step("Centerline outline export (experimental)")
+    logger.info(f"Reading: {img_path}")
 
     # Load grayscale image
     gray = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
@@ -400,37 +402,37 @@ def trace_centerline_from_file(
     # Apply Gaussian blur if specified
     if isinstance(gaussian_blur_ksize, int) and gaussian_blur_ksize >= 3 and gaussian_blur_ksize % 2 == 1:
         gray = cv2.GaussianBlur(gray, (gaussian_blur_ksize, gaussian_blur_ksize), 0)
-        setting_config(f"Gaussian blur k={gaussian_blur_ksize}")
+        logger.setting_config(f"Gaussian blur k={gaussian_blur_ksize}")
         show_step("02 - After Blur", gray, verbose, save=True)
     
     # Adjust contrast
     if isinstance(contrast, (int, float)) and contrast != 1.0:
         gray = cv2.convertScaleAbs(gray, alpha=float(contrast), beta=0)
-        setting_config(f"Contrast alpha={contrast}")
+        logger.setting_config(f"Contrast alpha={contrast}")
         show_step("03 - After Contrast", gray, verbose, save=True)
     else:
-        setting_config("Contrast: unchanged (1.0)")
+        logger.setting_config("Contrast: unchanged (1.0)")
 
     # --- Threshold control: Otsu (default) or manual override ---
     threshold_mode = (threshold_mode or "otsu").lower()
     if threshold_mode == "manual" and manual_threshold is not None:
         t_used = int(np.clip(int(manual_threshold), 0, 255))
         threshold_val, binimg = cv2.threshold(gray, t_used, 255, cv2.THRESH_BINARY)
-        setting_config(f"Manual threshold used: {t_used}")
+        logger.setting_config(f"Manual threshold used: {t_used}")
     else:
         t_otsu, binimg = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         t_used = int(np.clip(int(t_otsu) + int(threshold_offset), 0, 255))
         # If offset provided, reapply with fixed threshold at adjusted value
         if int(threshold_offset) != 0:
             _, binimg = cv2.threshold(gray, t_used, 255, cv2.THRESH_BINARY)
-            setting_config(f"Otsu base: {t_otsu}; applied offset {threshold_offset} -> used {t_used}")
+            logger.setting_config(f"Otsu base: {t_otsu}; applied offset {threshold_offset} -> used {t_used}")
         else:
-            setting_config(f"Otsu's threshold value: {t_used}")
+            logger.setting_config(f"Otsu's threshold value: {t_used}")
     show_step("04 - Threshold (pre-invert)", binimg, verbose, save=True)
     
     if invert_lines:
         binimg = 255 - binimg
-        setting_config("Invert lines: True (strokes become foreground)")
+        logger.setting_config("Invert lines: True (strokes become foreground)")
         show_step("05 - Threshold (final polarity)", binimg, verbose, save=True)
 
     mask = u8_to_bool(binimg)
@@ -439,19 +441,19 @@ def trace_centerline_from_file(
     if isinstance(pre_dilate_ksize, int) and pre_dilate_ksize >= 2 and pre_dilate_iter and pre_dilate_iter > 0:
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (int(pre_dilate_ksize), int(pre_dilate_ksize)))
         mask = cv2.dilate(bool_to_u8(mask), k, iterations=int(pre_dilate_iter)) > 0
-        setting_config(f"Pre-dilate k={pre_dilate_ksize}, iter={pre_dilate_iter}")
+        logger.setting_config(f"Pre-dilate k={pre_dilate_ksize}, iter={pre_dilate_iter}")
         show_step("05a - After Pre-Dilate", mask, verbose, save=True)
     
     if close_ksize and close_ksize >= 3:
         mask = closing_bool(mask, int(close_ksize))
-        setting_config(f"Closing k={close_ksize}")
+        logger.setting_config(f"Closing k={close_ksize}")
         show_step("06 - After Closing", mask, verbose, save=True)
 
     if min_stroke_pixels and min_stroke_pixels > 0:
         before = int(mask.sum())
         mask = remove_small_objects_bool(mask, int(min_stroke_pixels))
         after = int(mask.sum())
-        setting_config(f"Removed small objects: {max(0, before - after)} pixels")
+        logger.setting_config(f"Removed small objects: {max(0, before - after)} pixels")
         
         show_step("07 - After Remove Small Objects", mask, verbose, save=True)
 
@@ -461,7 +463,7 @@ def trace_centerline_from_file(
     # Optional: bridge close endpoints on the skeleton to improve connectivity
     if isinstance(bridge_endpoints_radius, int) and bridge_endpoints_radius > 0:
         skel = bridge_endpoints(skel, radius=int(bridge_endpoints_radius), max_links_per_node=int(max(1, bridge_max_links)))
-        setting_config(f"Bridged endpoints within r={bridge_endpoints_radius}, max_links={bridge_max_links}")
+        logger.setting_config(f"Bridged endpoints within r={bridge_endpoints_radius}, max_links={bridge_max_links}")
         show_step("08a - After Bridge Endpoints", skel, verbose, save=True)
     # import sys
     # sys.exit(f"Debug exit after skeletonization")
@@ -476,7 +478,7 @@ def trace_centerline_from_file(
                 break
             u8[endpoints] = 0
         skel = u8 > 0
-        setting_config("Pruned short spurs")
+        logger.setting_config("Pruned short spurs")
         show_step("09 - After Spur Prune", skel, verbose, save=True)
 
     out = bool_to_u8(skel)
@@ -546,7 +548,7 @@ def process_image(
     filled_path : Path
         Path to the written filled land mask image.
     """
-    process_step("Process drawn map image to outline and filled land arrays")
+    logger.process_step("Process drawn map image to outline and filled land arrays")
 
     # Fast path: if src image is already binary (white land, black ocean),
     # skip centerline tracing and treat it as the filled land mask.
@@ -555,13 +557,13 @@ def process_image(
         if verbose:
             show_step("Probe Source Image", _gray_probe, verbose, save=False)
     except Exception as e:
-        error(f"Failed to read source image {src_path}: {e}")
+        logger.error(f"Failed to read source image {src_path}: {e}")
         raise ImportError(f"Failed to read source image {src_path}: {e}")
 
-    info(f"Probe image shape: {_gray_probe.shape if _gray_probe is not None else 'None'}")
+    logger.info(f"Probe image shape: {_gray_probe.shape if _gray_probe is not None else 'None'}")
 
     if _gray_probe is not None and is_binary_image(_gray_probe):
-        setting_config("Detected binary source image (0/255); skipping extraction pipeline")
+        logger.setting_config("Detected binary source image (0/255); skipping extraction pipeline")
         #write file as-is anyway for next steps
         land_mask = (_gray_probe > 127) # 127 irrelevant threshold for binary image
         if output_file and out_path is not None:
@@ -594,7 +596,7 @@ def process_image(
             write_image(out_path, outline_u8, message="Wrote centerline outline")
         
     except Exception as e:
-        error(f"Centerline export failed: {e}")
+        logger.error(f"Centerline export failed: {e}")
         raise
 
     #now fill land from the produced outline skeleton
@@ -611,10 +613,10 @@ def process_image(
         else:
             filled_path = None
     except Exception as e:
-        error(f"Fill from outline failed: {e}")
+        logger.error(f"Fill from outline failed: {e}")
         raise
     
-    success(f"Image processing complete.")
+    logger.success(f"Image processing complete.")
     return land_mask, filled_path
 
 if __name__ == "__main__":
@@ -629,7 +631,7 @@ if __name__ == "__main__":
     outline_png = _dirs.TEST_DATA_DIR / f"test_centerline_outline_{timstamp}.png"
     # filled_png = _dirs.TEST_DATA_DIR / "test_centerline_outline_filled.png"
 
-    info(f"Testing process_image with: {src}")
+    logger.info(f"Testing process_image with: {src}")
 
     # _gray_probe = cv2.imread(src, cv2.IMREAD_GRAYSCALE)
     # cv2.imshow("gray probe", _gray_probe)
@@ -637,9 +639,9 @@ if __name__ == "__main__":
     if color_probe is None:
         raise RuntimeError(f"cv2.imread returned None for: {src}")
     
-    info(f"shape: {color_probe.shape}")
-    info(f"dtype: {color_probe.dtype}")
-    info(f"min/max: {color_probe.min()}/{color_probe.max()}")
+    logger.info(f"shape: {color_probe.shape}")
+    logger.info(f"dtype: {color_probe.dtype}")
+    logger.info(f"min/max: {color_probe.min()}/{color_probe.max()}")
     cv2.imshow("color probe", color_probe)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
@@ -653,14 +655,14 @@ if __name__ == "__main__":
     }
 
     for k, v in palette.items():
-        info(f"{k}: {v}")
+        logger.info(f"{k}: {v}")
 
 
     # land_mask, filled_path = process_image(src_path=src, out_path=outline_png, verbose=True)    
     # try:
     #     os.startfile(str(filled_path))
     # except Exception as e:
-    #     error(f"Failed to open filled image: {e}")
+    #     logger.error(f"Failed to open filled image: {e}")
 
     
 

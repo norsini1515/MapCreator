@@ -23,6 +23,5 @@ except ModuleNotFoundError as exc:
 
 	write_image = _missing_write_image
 
-from .logutil import Logger, info, process_step, warn, error, success, setting_config
 from .gdf_tools import to_gdf, dissolve_class, merge_gdfs
 from .exporters import export_gdf, export_gdfs

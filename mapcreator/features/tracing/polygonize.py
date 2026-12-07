@@ -19,14 +19,16 @@ from shapely.validation import explain_validity
 
 from mapcreator.globals.configs import MIN_POINTS, MIN_AREA
 from mapcreator.features.tracing.contour_extraction import ContourTree, _cnt_coords
-from mapcreator.globals.logutil import info, process_step, error, warn, setting_config
+from mapcreator import log
 from mapcreator.features.tracing.geo_transform import apply_affine_to_gdf
 from mapcreator.globals.config_models import ExtractConfig
 
+logger = log.getLogger(__name__)
+
 def _extent_polygon(width: int, height: int) -> Polygon:
     # Build extent in PIXEL space (0..width, 0..height). We transform to map coords later.
-    process_step("Building extent polygon in pixel space")
-    setting_config(f"Extent polygon bounds: (0, 0, {width}, {height})")
+    logger.process_step("Building extent polygon in pixel space")
+    logger.setting_config(f"Extent polygon bounds: (0, 0, {width}, {height})")
 
     return box(0, 0, width, height)
 
@@ -45,7 +47,7 @@ def _collect_holes_for_shell(i: int, tree: ContourTree, *, min_points: int, buil
             continue
         if len(contours[ch]) >= min_points:
             if verbose:
-                info(f"Added hole contour {ch} with {len(contours[ch])} points")
+                logger.info(f"Added hole contour {ch} with {len(contours[ch])} points")
             holes.append(_cnt_coords(contours[ch]))
     return holes
 
@@ -76,7 +78,7 @@ def _repair_and_split(poly: Polygon,
                 msg = explain_validity(g)
             except Exception:
                 msg = "invalid geometry"
-            warn(f"Skipped invalid piece: {msg}")
+            logger.warn(f"Skipped invalid piece: {msg}")
 
 def assemble_polygons(
     tree: ContourTree,
@@ -111,14 +113,14 @@ def assemble_polygons(
         Valid Shapely polygons meet filters. Invalid rings are repaired via buffer(0).
     """
 
-    process_step(f"Assembling {'land' if build_even else 'inland water'} polygons from contours")
+    logger.process_step(f"Assembling {'land' if build_even else 'inland water'} polygons from contours")
 
     contours = tree.contours
     depth = tree.depth
     children = tree.children
 
     if verbose in (True, 'debug'):
-        setting_config(f"assemble_polygons(build_even={build_even}, min_area={min_area}, min_points={min_points})")
+        logger.setting_config(f"assemble_polygons(build_even={build_even}, min_area={min_area}, min_points={min_points})")
 
     # Note: we keep the return type flexible for backward compatibility.
     polys: list = []
@@ -131,7 +133,7 @@ def assemble_polygons(
         if len(cnt) < min_points:
             #skip too-small contours
             if verbose:
-                warn(f"Skipped contour {i} with {len(cnt)} points (<{min_points})")
+                logger.warn(f"Skipped contour {i} with {len(cnt)} points (<{min_points})")
             continue
 
         shell = _cnt_coords(cnt)
@@ -176,7 +178,7 @@ def build_polygons_from_tree(
         - odd_polygons: list of inland water polygons (odd-depth shells)
         If return_meta=True, each element is a list of (geometry, depth) tuples.
     """
-    process_step("Building polygons from contour tree")
+    logger.process_step("Building polygons from contour tree")
 
     # Even-depth shells = land polygons
     even_polys = assemble_polygons(
@@ -243,7 +245,7 @@ def compute_extent_polygon(
     include_depth : bool
         If True, return a tuple of (geometry, -1) where -1 is the assigned depth for extent/ocean.
     """
-    process_step("Computing extent polygon")
+    logger.process_step("Computing extent polygon")
 
     # unwrap (geom, depth) tuples if needed
     if even_polys and isinstance(even_polys[0], tuple):
@@ -264,14 +266,14 @@ def compute_extent_polygon(
     if odd_polys:
         subtract_geoms.append(unary_union(odd_polys))
     if verbose:
-        info(f"Subtracting {len(subtract_geoms)} geometries from extent box")
+        logger.info(f"Subtracting {len(subtract_geoms)} geometries from extent box")
 
     if subtract_geoms:
         subtract_union = unary_union(subtract_geoms)
         extent_poly = extent_poly.difference(subtract_union)
         
         if verbose:
-            info(f"Computed extent polygon by subtracting {len(subtract_geoms)} geometries")
+            logger.info(f"Computed extent polygon by subtracting {len(subtract_geoms)} geometries")
     
     if include_depth:
         # Assign depth=-1 for the extent/ocean polygon
@@ -296,9 +298,9 @@ def extract_polygons_from_binary(bin_img,
 
     tree = extract_contour_tree(bin_img > 0, verbose=verbose)
     if verbose:
-        info(f"Extracted contours: {len(tree.contours)}")
+        logger.info(f"Extracted contours: {len(tree.contours)}")
         if tree.depth:
-            info(f"Contour max tree depth: {max(tree.depth)}")
+            logger.info(f"Contour max tree depth: {max(tree.depth)}")
 
     if not tree.contours:
         return [], []
@@ -326,7 +328,7 @@ def extract_polygons_from_binary(bin_img,
         if not extent_poly.is_empty:
             odd_polys.append((extent_poly, extent_depth))
             if verbose:
-                info(f"Added extent polygon to odd set (depth={extent_depth})")
+                logger.info(f"Added extent polygon to odd set (depth={extent_depth})")
 
     return even_polys, odd_polys
 
@@ -337,12 +339,12 @@ def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, 
     # Support both tuples and plain geometries
     if polygons and isinstance(polygons[0], Polygon):
         if verbose == 'debug':
-            setting_config("polygons_to_vector: Detected list of Polygon geometries.") 
+            logger.setting_config("polygons_to_vector: Detected list of Polygon geometries.") 
         geoms = list(polygons)
         depths = [None] * len(geoms)
     elif polygons and isinstance(polygons[0], tuple) and len(polygons[0]) == 2:
         if verbose == 'debug':
-            setting_config("polygons_to_vector: Detected list of (polygon, depth) tuples.") 
+            logger.setting_config("polygons_to_vector: Detected list of (polygon, depth) tuples.") 
         geoms = [g for g, _ in polygons]
         depths = [_d for (_g, _d) in polygons]
     else:
@@ -351,7 +353,7 @@ def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, 
             geoms = []
             depths = []
         else:
-            error("polygons_to_vector expects either a list of geoms or a list of (polygon, depth) tuples.")
+            logger.error("polygons_to_vector expects either a list of geoms or a list of (polygon, depth) tuples.")
             raise ValueError("Invalid polygons input format.")
     
     metadata = {"depth": depths}
@@ -360,9 +362,9 @@ def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, 
     
     if affine_val is not None and isinstance(affine_val, Affine):
         gdf = apply_affine_to_gdf(gdf, affine_val)
-        info("Applied affine transformation to GeoDataFrame geometries.")
+        logger.info("Applied affine transformation to GeoDataFrame geometries.")
     
-    info(f"Converted {len(gdf)} polygons to GeoDataFrame with: CRS {gdf.crs}, shape {gdf.shape}")
+    logger.info(f"Converted {len(gdf)} polygons to GeoDataFrame with: CRS {gdf.crs}, shape {gdf.shape}")
 
     return gdf
 

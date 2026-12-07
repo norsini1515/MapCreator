@@ -16,7 +16,9 @@ from pathlib import Path
 import geopandas as gpd
 
 #package imports
-from mapcreator.globals.logutil import info, error, process_step, success, setting_config, warn
+from mapcreator import log
+
+logger = log.getLogger(__name__)
 
 def get_default_raster_class_config() -> dict:
     """Return a minimal default raster class configuration.
@@ -80,7 +82,7 @@ def _class_id_raster(
     _map = {str(k).strip().lower(): int(v) for k, v in class_to_id.items()}
     
     if verbose:
-        info(f"Rasterizing {len(gdf)} geometries with class mapping: {_map}")
+        logger.info(f"Rasterizing {len(gdf)} geometries with class mapping: {_map}")
 
     shapes = (
         (geom, _map.get(str(cls).strip().lower(), 0))
@@ -186,9 +188,9 @@ def build_class_raster(
     transform = _transform_from_extent(width, height, extent)
     
     label = section or "<unnamed>"
-    setting_config("Using class mapping for section '%s':" % label)
-    setting_config(f"  classes: {class_mapping}")
-    setting_config(f"  colors: {color_mapping}")
+    logger.setting_config("Using class mapping for section '%s':" % label)
+    logger.setting_config(f"  classes: {class_mapping}")
+    logger.setting_config(f"  colors: {color_mapping}")
 
     # Build raster for this section
     arr = _class_id_raster(
@@ -202,7 +204,7 @@ def build_class_raster(
     )
     try:
         vals, counts = np.unique(arr, return_counts=True)
-        info(f"{label}_class_map values: {dict(zip(vals.tolist(), counts.tolist()))}")
+        logger.info(f"{label}_class_map values: {dict(zip(vals.tolist(), counts.tolist()))}")
     except Exception:
         pass
 
@@ -242,7 +244,7 @@ def make_class_rasters(
     tif_paths = {}
     for class_name, mapping in classes.items():
         if class_name not in colors:
-            warn(f"No color mapping found for class '{class_name}'; output will be uncolored.")
+            logger.warn(f"No color mapping found for class '{class_name}'; output will be uncolored.")
 
         path = build_class_raster(
             merged_gdf,
@@ -258,7 +260,7 @@ def make_class_rasters(
             dtype=dtype,
             raster_name=f"{class_name}_class_map.tif",
         )
-        info(f"Raster for section '{class_name}' written to: {path}")    
+        logger.info(f"Raster for section '{class_name}' written to: {path}")    
         tif_paths[class_name] = path
 
     return tif_paths

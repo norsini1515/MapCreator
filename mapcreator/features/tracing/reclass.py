@@ -20,8 +20,10 @@ import numpy as np
 import rasterio
 from rasterio.features import rasterize
 
-from mapcreator.globals.logutil import info, error, success, process_step
+from mapcreator import log
 from .rasters import _hex_to_rgb
+
+logger = log.getLogger(__name__)
 
 
 Section = Union[str, None]
@@ -58,13 +60,13 @@ def apply_palette_from_yaml(raster_path: Path, class_config: Dict, section: str)
     raster_path = Path(raster_path)
     _, id_to_color = _load_class_mappings(class_config, section)
     if not id_to_color:
-        error(f"No colors configured for section '{section}'. Skipping palette update: {raster_path}")
+        logger.error(f"No colors configured for section '{section}'. Skipping palette update: {raster_path}")
         return raster_path
 
     cmap = {int(cid): _hex_to_rgb(hexc) for cid, hexc in id_to_color.items()}
     with rasterio.open(raster_path, "r+") as ds:
         ds.write_colormap(1, cmap)
-    success(f"Applied palette for section '{section}' to {raster_path}")
+    logger.success(f"Applied palette for section '{section}' to {raster_path}")
     return raster_path
 
 
@@ -92,7 +94,7 @@ def burn_polygons_into_class_raster(
     class_to_id, id_to_color = _load_class_mappings(class_config, section)
     class_id = _resolve_class_id(label_or_id, class_to_id)
 
-    process_step(f"Burning polygons from {polygons_path.name} into {raster_path.name} as class {class_id} ({label_or_id})")
+    logger.process_step(f"Burning polygons from {polygons_path.name} into {raster_path.name} as class {class_id} ({label_or_id})")
 
     # Load raster
     with rasterio.open(raster_path) as src:
@@ -122,8 +124,8 @@ def burn_polygons_into_class_raster(
     before_counts = dict(zip(*[x.tolist() for x in np.unique(arr, return_counts=True)]))
     arr[mask] = class_id
     after_counts = dict(zip(*[x.tolist() for x in np.unique(arr, return_counts=True)]))
-    info(f"Before counts: {before_counts}")
-    info(f"After  counts: {after_counts}")
+    logger.info(f"Before counts: {before_counts}")
+    logger.info(f"After  counts: {after_counts}")
 
     # Prepare output path and palette
     if overwrite:
@@ -139,11 +141,11 @@ def burn_polygons_into_class_raster(
     if class_id not in cmap:
         # Add a default color for the new class if missing (gray)
         cmap[class_id] = (160, 160, 160)
-        info(f"Class {class_id} missing in colors for '{section}'. Added default gray; update YAML to customize.")
+        logger.info(f"Class {class_id} missing in colors for '{section}'. Added default gray; update YAML to customize.")
 
     with rasterio.open(out_path, "w", **profile) as dst:
         dst.write(arr, 1)
         dst.write_colormap(1, cmap)
 
-    success(f"Wrote reclassified raster: {out_path}")
+    logger.success(f"Wrote reclassified raster: {out_path}")
     return out_path
