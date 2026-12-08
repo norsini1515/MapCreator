@@ -1,2 +1,1 @@
-"""Heightmap (DEM) build from resolved layers. Not yet implemented; see
-docs/SPEC.md."""
+"""Heightmap (DEM) stage (planned). See terrain_readme.md."""

@@ -1,1 +1,1 @@
-"""Typed configuration: YAML loading, the class registry, extraction configs."""
+"""Settings and the models that read them. See config_readme.md."""

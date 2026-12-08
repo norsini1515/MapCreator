@@ -1,2 +1,1 @@
-"""Binary mask to polygons: contour tree (nesting depth separates land and
-water) and polygon assembly with holes."""
+"""Binary masks into polygons with holes. See vectorize_readme.md."""

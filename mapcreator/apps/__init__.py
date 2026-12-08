@@ -1,1 +1,1 @@
-"""Interactive apps built on the pipeline (no pipeline logic lives here)."""
+"""Interactive tools on top of the pipeline. See apps_readme.md."""
