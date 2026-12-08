@@ -126,7 +126,7 @@ import os
 
 from mapcreator import log
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
-from mapcreator.project import paths as _dirs
+from mapcreator.config import paths as _dirs
 
 logger = log.getLogger(__name__)
 

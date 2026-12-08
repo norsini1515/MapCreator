@@ -1,2 +1,1 @@
-from .project import constants, paths
-from .config import models
+from .config import constants, paths, models

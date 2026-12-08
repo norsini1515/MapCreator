@@ -8,7 +8,7 @@ Currently supported configs
 - ExtractConfig: world/image extraction parameters
   (worlds/<world>/config/extract_sketch.yml)
 - ClassConfig: vector/raster class + color configuration
-  (mapcreator/resources/class_registry.yml)
+  (mapcreator/config/class_registry.yml)
 
 The public entry point is :func:`read_config_file`, which knows how
 to build the appropriate dataclass for each config type.
@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from mapcreator import log
-from mapcreator.project import paths as directories, constants as configs
+from mapcreator.config import paths as directories, constants as configs
 
 logger = log.getLogger(__name__)
 
@@ -284,10 +284,10 @@ def resolve_config_path(path: Path | str | None, kind: ConfigKind) -> Path:
         p = directories.WORLD_CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
         # logger.info(f"Resolved extract config path: {path}")
     elif kind == "class_registry":
-        p = directories.RESOURCES_DIR / configs.CLASS_REGISTRY_FILENAME
+        p = directories.CONFIG_DIR / configs.CLASS_REGISTRY_FILENAME
         # logger.info(f"Resolved class registry config path: {path}")
     elif kind == "class_run_scheme":
-        p = directories.RESOURCES_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
+        p = directories.CONFIG_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
         # logger.info(f"Resolved class run scheme config path: {path}")
     else:
         logger.error(f"Unsupported config kind: {kind}")

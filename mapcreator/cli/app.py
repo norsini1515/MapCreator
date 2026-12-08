@@ -13,7 +13,7 @@ import typer
 import yaml
 
 from mapcreator import log
-from mapcreator.project import paths as directories, constants as configs
+from mapcreator.config import paths as directories, constants as configs
 
 app = typer.Typer(no_args_is_help=True)
 

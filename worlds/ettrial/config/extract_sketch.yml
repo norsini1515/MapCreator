@@ -1,7 +1,7 @@
 # Ettrial: hand-drawn (sketch) extraction config.
 # Relative paths resolve against this file's folder.
 # class_registry_path and class_run_scheme_configurations_path default to
-# mapcreator/resources/ when left out.
+# mapcreator/config/ when left out.
 image: ../inputs/legacy/baseland_12182025_1.jpg
 # image: ../inputs/legacy/baselandmass_10282025.jpg
 out_dir: ../generated

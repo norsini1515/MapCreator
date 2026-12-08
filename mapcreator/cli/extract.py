@@ -19,7 +19,7 @@ from mapcreator.cli.app import app, configure_logging, yaml_verbose
 from mapcreator.config.models import ExtractConfig, read_config_file
 from mapcreator.extract.sketch import workflow as tracing_pipeline
 from mapcreator.geo.exporters import export_gdfs
-from mapcreator.project import paths as directories, constants as configs
+from mapcreator.config import paths as directories, constants as configs
 
 DEFAULT_CONFIG_FILE_PATH = directories.WORLD_CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
 

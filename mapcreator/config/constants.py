@@ -28,7 +28,7 @@ WATER_EXPORT_DEFS = {"file_name": "water.geojson"}
 #---------------------
 IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME = 'extract_sketch.yml'
 CLASS_REGISTRY_FILENAME = 'class_registry.yml'
-CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME = 'class_run_scheme_configurations.yml'
+CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME = 'class_run_scheme.yml'
 
 #--------------------
 # Map Export Names

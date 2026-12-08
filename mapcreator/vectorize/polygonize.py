@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 from shapely.geometry import Polygon, box, MultiPolygon
 from shapely.validation import explain_validity
 
-from mapcreator.project.constants import MIN_POINTS, MIN_AREA
+from mapcreator.config.constants import MIN_POINTS, MIN_AREA
 from mapcreator.vectorize.contours import ContourTree, _cnt_coords
 from mapcreator import log
 from mapcreator.geo.transform import apply_affine_to_gdf

@@ -13,7 +13,7 @@ import yaml
 from mapcreator import log
 from mapcreator.cli.app import app, configure_logging
 from mapcreator.edits.reclass import burn_polygons_into_class_raster, apply_palette_from_yaml
-from mapcreator.project import paths as directories
+from mapcreator.config import paths as directories
 
 logger = log.getLogger(__name__)
 
@@ -22,7 +22,7 @@ logger = log.getLogger(__name__)
 def recolor(
     raster: Path = typer.Argument(..., help="Path to class raster (world/terrain/climate)."),
     section: str = typer.Option("terrain", "--section", "-s", help="Section in YAML: base|terrain|climate"),
-    config: Path = typer.Option(directories.RESOURCES_DIR / "raster_classifications.yml", "--config", "-c", help="YAML file for class colors."),
+    config: Path = typer.Option(directories.CONFIG_DIR / "raster_classifications.yml", "--config", "-c", help="YAML file for class colors."),
 ):
     """Reapply palette from YAML to an existing class raster (in place).
     Example call:
@@ -49,7 +49,7 @@ def paint(
     polygons: Path = typer.Argument(..., help="Vector file with polygons to burn (GeoJSON/Shapefile)."),
     label: str = typer.Option(..., "--label", "-l", help="Class label or ID to assign (e.g., 'mountain' or 10)."),
     section: str = typer.Option("terrain", "--section", "-s", help="Section in YAML: base|terrain|climate"),
-    config: Path = typer.Option(directories.RESOURCES_DIR / "raster_classifications.yml", "--config", "-c", help="YAML file for class ids/colors."),
+    config: Path = typer.Option(directories.CONFIG_DIR / "raster_classifications.yml", "--config", "-c", help="YAML file for class ids/colors."),
     output: Path = typer.Option(None, "--output", "-o", help="Optional output path; if omitted, writes <name>_edited.tif"),
     overwrite: bool = typer.Option(False, "--overwrite", help="Edit raster in place."),
 ):

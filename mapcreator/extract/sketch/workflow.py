@@ -51,11 +51,11 @@ from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygo
 from mapcreator.geo.transform import affine_from_meta
 from mapcreator.geo.rasters import build_class_raster
 
-from mapcreator.project import paths as _dirs
+from mapcreator.config import paths as _dirs
 from mapcreator import log
 from mapcreator.extract.sketch.image_utils import detect_dimensions
 from mapcreator.geo.gdf_tools import merge_gdfs
-from mapcreator.project import constants as configs
+from mapcreator.config import constants as configs
 from mapcreator.geo.exporters import export_gdf, export_gdfs
 from mapcreator.config.models import (
     ExtractConfig, ClassConfig, ClassDef,
