@@ -1,5 +1,6 @@
 # Ettrial: hand-drawn (sketch) extraction config.
-# Relative paths resolve against this file's folder.
+# Relative paths resolve against this file's folder. Source images are not in
+# git: set image to the file on your machine (absolute, or relative to here).
 # class_registry_path and class_run_scheme_configurations_path default to
 # mapcreator/config/ when left out.
 image: ../inputs/legacy/baseland_12182025_1.jpg
