@@ -1,0 +1,19 @@
+# extract_sketch.yml
+# Inputs for the hand-drawn (sketch) extraction commands:
+# extract-all, extract-image, extract-vector, extract-raster.
+#
+# Later includes override earlier ones; this file overrides them all, so it
+# only declares what the stage itself owns (its files). Tunable values live in
+# shared/defaults.yml and the world's config/world.yml.
+
+include:
+  - ../shared/directories.yml
+  - ../shared/defaults.yml
+  - ../shared/class_registry.yml
+  - ../shared/class_run_scheme.yml
+  - ${env.REPO_ROOT}/worlds/${env.WORLD}/config/world.yml
+
+fetchables:
+  - name: sketch_image                # newest match wins (by version, then date in the name)
+    glob: "${sources.SKETCH_GLOB}"
+    location: "${sources.SKETCH_DIR}"

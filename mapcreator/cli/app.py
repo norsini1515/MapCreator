@@ -3,66 +3,62 @@
 Command modules (extract, edit) register themselves on `app` when imported;
 mapcreator/cli/__main__.py imports them all.
 
-Every command starts with configure_logging(<process>), exactly once.
+Every command that does work starts with start_run(...), exactly once: it
+builds the run's PipelineConfig (runtime values, config, layout, files) and
+configures logging. See mapcreator/environ/environ_readme.md.
 """
 
-from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import typer
-import yaml
 
 from mapcreator import log
-from mapcreator.config import paths as directories, constants as configs
+from mapcreator.environ import PipelineConfig, init_pipeline_config
 
 app = typer.Typer(no_args_is_help=True)
 
-# Log files: LOGS_DIR/<process>/<world>-<process>_<timestamp>.log
-# One folder per kind of run (extract-all, paint, ...), one file per run.
-WORLD_TAG = configs.WORLD_NAME.replace(" ", "_")
-
 logger = log.getLogger(__name__)
 
+# Shared options, so every command spells them the same way.
+WORLD_OPTION = typer.Option(
+    None, "--world", "-w",
+    help="World to run on (a folder under worlds/). Defaults to MAPCREATOR_WORLD.",
+)
+VERBOSE_OPTION = typer.Option(False, "--verbose", "-v", help="DEBUG logging (also: run.VERBOSE in config).")
 
-def run_log_path(process_name: str, run_timestamp: str) -> tuple[Path, str]:
-    """Folder and file name for one run's log, e.g.
-    (LOGS_DIR/extract-all, "Ettrial-extract-all_20261207_074800")."""
-    return directories.LOGS_DIR / process_name, f"{WORLD_TAG}-{process_name}_{run_timestamp}"
+
+def inputs_option(default_stage: str) -> typer.models.OptionInfo:
+    """The --inputs option: a stage name in config/stages/ or a path to an inputs YAML."""
+    return typer.Option(
+        default_stage, "--inputs", "-i",
+        help="Stage inputs: a name in mapcreator/config/stages/ or a path to a YAML file.",
+    )
 
 
-def yaml_verbose(config: Path | None) -> bool:
-    """Read only the `verbose` key from an extract YAML, without logging.
+def start_run(
+    stage: str | Path,
+    process: str,
+    *,
+    world: Optional[str] = None,
+    verbose: bool = False,
+    resolve_fetchables: bool = True,
+) -> PipelineConfig:
+    """Build the run's PipelineConfig; logging is configured inside, once.
 
-    Lets a command settle its log level before configure_logging, so
-    logging is configured once per run with the right level.
+    Logs go to worlds/<world>/logs/<process>/<World>-<process>_<timestamp>.log.
     """
-    if config is None or not Path(config).is_file():
-        return False
-    with Path(config).open("r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
-    return bool(raw.get("verbose", False))
-
-
-def configure_logging(process_name: str, verbose: bool = False, to_file: bool = True) -> None:
-    """Configure logging for this run. Call exactly once, first thing in a command.
-
-    Sends all mapcreator.* loggers (and this module under `python -m`) to the
-    console and, by default, to this run's own log file (see run_log_path).
-    verbose=True sets the level to DEBUG so setting_config records show.
-    """
-    log_dir, filename = run_log_path(process_name, f"{datetime.now():%Y%m%d_%H%M%S}")
-    log.configure(
-        "mapcreator",
-        level=log.DEBUG if verbose else log.INFO,
-        log_dir=log_dir if to_file else None,
-        filename=filename,
-        file_format="flat",
-        # Under `python -m mapcreator.cli` the entry module's logger is "__main__".
-        include=["__main__"],
+    return init_pipeline_config(
+        stage,
+        process=process,
+        world=world,
+        verbose=verbose,
+        resolve_fetchables=resolve_fetchables,
     )
 
 
 @app.command("test")
-def test():
-    configure_logging("test", to_file=False)
+def test() -> None:
+    """Check that the CLI and logging work. Needs no world or config."""
+    log.configure("mapcreator", level=log.INFO, include=["__main__"])
     logger.success("Test command executed successfully!")

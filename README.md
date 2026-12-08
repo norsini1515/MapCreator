@@ -28,6 +28,7 @@ source art ──► extract ──► masks / class layers ─┐
 ```
 mapcreator/     the Python package (see mapcreator/mapcreator_readme.md)
 worlds/         one folder per world: config, edits (tracked), generated, logs (ignored)
+tests/          pytest suite for the configuration layer
 docs/           reference material (Koppen climate notes)
 pyproject.toml  package metadata and the `mapc` command
 ```
@@ -38,15 +39,23 @@ and what to know before working in it.
 ## Getting started
 
 ```
-pip install -e .
+pip install -e .[dev]
+MAPCREATOR_WORLD=ettrial
+MAPCREATOR_DATA_ROOT=<folder holding your source art>
 mapc --help
-mapc extract-all --config worlds/ettrial/config/extract_sketch.yml
+mapc extract-all
+pytest
 ```
 
-Run logs go to `worlds/<world>/logs/<command>/`, one file per run.
+Source images are not stored in the repo. They live under
+`MAPCREATOR_DATA_ROOT` (for Ettrial's sketch:
+`<data root>/ettrial/legacy/baseland_*.jpg`), and each stage finds the newest
+match. Outputs go to `worlds/<world>/generated/`, run logs to
+`worlds/<world>/logs/<command>/`, one file per run.
 
-Source images are not stored in the repo. Point a world config's `image:` at
-the file on your machine (relative paths resolve against the config file).
+Settings are YAML: shared defaults in `mapcreator/config/shared/`, one inputs
+file per command group in `mapcreator/config/stages/`, and world overrides in
+`worlds/<world>/config/world.yml`. See `mapcreator/environ/environ_readme.md`.
 
 ## Status
 

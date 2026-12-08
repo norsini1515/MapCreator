@@ -1,47 +1,71 @@
 # config
 
-Settings, and the code that reads them. Config here means settings files plus
-their typed models.
+Settings, and the models that turn them into dataclasses. Config here means
+settings files plus their typed models. Reading
+the files (includes, `${...}` references, typed access) is
+`mapcreator/environ`'s job; see `environ/environ_readme.md`.
 
 ## What's here
 
-| File                   | Purpose |
-|------------------------|---------|
-| `models.py`            | dataclasses for every config kind and `read_config_file(path, kind=...)` |
-| `paths.py`             | where things live, derived from the repo location |
-| `constants.py`         | code defaults and config file names |
-| `class_registry.yml`   | class IDs, names, colors and parameters per schema (base, terrain, terrain_character, climate) |
-| `class_run_scheme.yml` | how contour parity (odd/even depth) maps to class IDs per schema |
+```
+config/
+├── models.py              dataclasses for the class system and a sketch run, and their builders
+├── shared/                settings every stage can include
+│   ├── directories.yml    the world folder structure
+│   ├── defaults.yml       project defaults: run/logging, grid, vectorize, sketch
+│   ├── class_registry.yml class IDs, names, colors and parameters per schema
+│   └── class_run_scheme.yml  how contour parity (odd/even) maps to class IDs per schema
+└── stages/                one inputs file per command group
+    ├── extract_sketch.yml extract-all, extract-image, extract-vector, extract-raster
+    └── edit.yml           recolor, paint
+```
 
-## Config kinds
+A world adds its own settings in `worlds/<world>/config/world.yml`, which every
+stage includes after the shared defaults, so any key there wins.
 
-`read_config_file(path, kind=...)` returns a typed object:
+## How a run's settings come together
 
-- `"extract"` → `ExtractConfig`: image, output folder, world extent, CRS,
-  polygon thresholds, verbosity. Default file: `worlds/<world>/config/extract_sketch.yml`.
-- `"class_registry"` → `ClassRegistry`: the schemas and their `ClassDef`s.
-- `"class_run_scheme"` → `RunSchemeConfig`.
-- `"class_configs"` → `ClassConfig`: registry and run scheme together, validated.
+```
+stages/<stage>.yml
+  include: shared/directories.yml   the layout
+           shared/defaults.yml      project defaults
+           shared/class_*.yml       shared configurations (registry, run scheme)
+           worlds/<world>/config/world.yml   world overrides
+  + the stage's own files (fetchables, deliverables)
+```
 
-Pass `path=None` to use the default for that kind. Relative paths inside an
-extract config resolve against the config file's folder.
+Later includes override earlier ones, and the stage file overrides them all,
+so a stage file should only declare what it owns. Tunables belong in
+`defaults.yml` and get overridden per world.
 
-## Paths
+## Settings in `defaults.yml`
 
-`paths.py` builds everything from `REPO_DIR`:
+| Section     | Keys | Used for |
+|-------------|------|----------|
+| `run`       | `VERBOSE`, `LOG_DIR`, `LOG_FILE`, `LOG_FILE_FORMAT` | logging for every run |
+| `world`     | `NAME` | display name in logs and log file names |
+| `grid`      | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX` | the world grid every layer lives on |
+| `vectorize` | `MIN_AREA`, `MIN_POINTS` | polygon filters |
+| `sketch`    | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY` | sketch extraction options |
 
-- `CONFIG_DIR`: this folder (package defaults)
-- `WORLD_DIR`: `worlds/<world>/`, chosen by `constants.WORLD_NAME`
-- `WORLD_CONFIG_DIR`, `EDITS_DIR`, `LOGS_DIR`, `PROCESSED_DATA_DIR` (`generated/`)
+## models.py
+
+- `ClassDef`, `ClassRegistry`, `RunSchemeConfig`, `ClassConfig`: the class
+  system. `class_config_from_input(cfg)` builds a validated `ClassConfig` from a
+  run's resolved config.
+- `ExtractConfig`: one sketch extraction run.
+  `extract_config_from_pipeline(p)` builds it: the image is the stage's
+  `sketch_image` fetchable, the output folder is `dirs.world.generated`, and the
+  rest comes from the merged settings.
+- `build_class_registry`, `build_run_scheme_config`, `build_class_resolver`:
+  plain dict-to-dataclass builders the two functions above use.
 
 ## What to know before jumping in
 
 - The registry is the backbone of the class system: a class is an ID with a
   name, a color, and optional parameters (`role`, `strength`, `smooth_px`,
   `roughness`). Nothing reads `strength` or `smooth_px` yet; the terrain stage will.
-- `paths.py` is the seam for environment handling. A fuller environment
-  layer, if it comes, replaces it.
 - The run scheme is tied to the sketch workflow's odd/even parity. It goes away
   or changes shape when color extraction lands.
-- `read_config_file` still prints a "Reading config file..." line with
-  `print()`; it should log instead.
+- Keys in settings sections are UPPER_CASE, read with dotted paths
+  (`cfg.get_float("vectorize.MIN_AREA")`).

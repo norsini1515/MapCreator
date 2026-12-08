@@ -7,7 +7,7 @@ class rasters; it grows into the edit-layer system.
 
 | File         | Purpose |
 |--------------|---------|
-| `reclass.py` | `apply_palette_from_yaml(raster, config, section)`: rewrite a class raster's colormap in place. `burn_polygons_into_class_raster(raster, polygons, label, ...)`: burn polygons into a class raster as a class label or ID |
+| `reclass.py` | `apply_palette_from_yaml(raster, config, section)`: rewrite a class raster's colormap in place. `burn_polygons_into_class_raster(raster, polygons, label, ...)`: burn polygons into a class raster as a class label or ID. `palette_config_from_registry(registry)`: the class registry in the `classes`/`colors` shape both read |
 
 Both back the `mapc recolor` and `mapc paint` commands.
 

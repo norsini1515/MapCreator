@@ -13,7 +13,7 @@ Assumptions:
 """
 
 from pathlib import Path
-from typing import Dict, Tuple, Union
+from typing import Any, Dict, Tuple, Union
 
 import geopandas as gpd
 import numpy as np
@@ -21,12 +21,24 @@ import rasterio
 from rasterio.features import rasterize
 
 from mapcreator import log
+from mapcreator.config.models import ClassRegistry
 from mapcreator.geo.rasters import _hex_to_rgb
 
 logger = log.getLogger(__name__)
 
 
 Section = Union[str, None]
+
+
+def palette_config_from_registry(registry: ClassRegistry) -> Dict[str, Any]:
+    """The class registry in the shape recolor/paint read: per schema, label -> id
+    under `classes` and id -> color under `colors`. Labels are class names."""
+    classes: Dict[str, Dict[str, int]] = {}
+    colors: Dict[str, Dict[int, str]] = {}
+    for schema, defs in registry.defines.items():
+        classes[schema] = {d.name: cid for cid, d in defs.items()}
+        colors[schema] = {cid: d.color for cid, d in defs.items()}
+    return {"classes": classes, "colors": colors}
 
 
 def _load_class_mappings(class_config: Dict, section: str) -> Tuple[Dict[str, int], Dict[int, str]]:

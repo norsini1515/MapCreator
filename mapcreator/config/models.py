@@ -1,29 +1,27 @@
-"""Typed configuration models and YAML loading helpers.
+"""Typed models for the class system and the sketch extraction run.
 
-This module centralizes reading YAML configuration files into
-structured dataclasses instead of passing around raw dictionaries.
+Config files are read by mapcreator.environ (includes, references, typed
+access); this module turns the resolved values into dataclasses the pipeline
+works with:
 
-Currently supported configs
----------------------------
-- ExtractConfig: world/image extraction parameters
-  (worlds/<world>/config/extract_sketch.yml)
-- ClassConfig: vector/raster class + color configuration
-  (mapcreator/config/class_registry.yml)
+- ClassRegistry, RunSchemeConfig, ClassConfig: classes and colors per schema
+  (config/shared/class_registry.yml, config/shared/class_run_scheme.yml)
+- ExtractConfig: one sketch extraction run (config/stages/extract_sketch.yml)
 
-The public entry point is :func:`read_config_file`, which knows how
-to build the appropriate dataclass for each config type.
+Entry points: class_config_from_input(cfg) and extract_config_from_pipeline(p).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Any, Literal, Mapping, overload
+from typing import TYPE_CHECKING, Dict, Any, Literal, Mapping
 from pathlib import Path
 
-import yaml
-
 from mapcreator import log
-from mapcreator.config import paths as directories, constants as configs
+from mapcreator.utils.errors import fail
+
+if TYPE_CHECKING:
+    from mapcreator.environ import InputConfig, PipelineConfig
 
 logger = log.getLogger(__name__)
 
@@ -191,17 +189,15 @@ class ClassConfig:
 class ExtractConfig:
     """Configuration for the image/vector/raster extraction pipeline.
 
-    Mirrors the keys used in ``worlds/<world>/config/extract_sketch.yml``.
-    CLI flags may still override these values when building the
-    runtime ``meta`` dict used by the pipeline.
+    Built from a run's config by extract_config_from_pipeline(); the field
+    defaults only apply when constructing one by hand (tests, scripts).
     """
     #input/output paths
     image: Path | None = None
     out_dir: Path | None = None
 
-    #config paths
-    class_run_scheme_configurations_path: Path | None = None
-    class_registry_path: Path | None = None
+    #classes and colors (registry + run scheme), resolved from the run's config
+    class_config: ClassConfig | None = None
 
     #image data
     image_shape: tuple | None = None
@@ -214,13 +210,12 @@ class ExtractConfig:
     
     # polygon generation
     crs: str = "EPSG:3857"
-    min_points: int | None = configs.MIN_POINTS
-    min_area: float | None = configs.MIN_AREA
+    min_points: int | None = None
+    min_area: float | None = None
     compute_extent_polygons: bool = True
     add_parity: bool = True
 
     #logging
-    log_file_name: str | None = None
     verbose: bool | str = False #accepts debug, info
   
 # class_id, class_def = class_cfg.resolve(section="terrain", parity="odd")
@@ -228,131 +223,7 @@ class ExtractConfig:
 # class_def.name -> "Waterbody"
 # class_def.color -> "#8BBBEB"
 
-# --- YAML loader ---------------------------------------------------------
-ConfigKind = Literal[
-    "extract",
-    "class_registry",
-    "class_run_scheme",
-    "class_configs",
-]
-
-
-@overload
-def read_config_file(
-    path: Path | str | None,
-    *,
-    kind: Literal["extract"],
-) -> ExtractConfig:
-    ...
-
-@overload
-def read_config_file(
-    path: Path | str | None,
-    *,
-    kind: Literal["class_registry"],
-) -> ClassRegistry:
-    ...
-
-@overload
-def read_config_file(
-    path: Path | str | None,
-    *,
-    kind: Literal["class_run_scheme"],
-) -> RunSchemeConfig:
-    ...
-
-@overload
-def read_config_file(
-    path: Path | str | None,
-    *,
-    kind: Literal["class_configs"],
-) -> ClassConfig:
-    ...
-
-
-def resolve_config_path(path: Path | str | None, kind: ConfigKind) -> Path:
-    if path is not None:
-        p = Path(path) if isinstance(path, str) else path
-        if p.exists():
-            return p
-        else:
-            logger.error(f"Provided {kind} Config path does not exist: {p}")
-            raise ValueError(f"{kind} Config path does not exist: {p}")
-        
-    # logger.info(f"{kind=}, {path=}")
-    if kind == "extract":
-        p = directories.WORLD_CONFIG_DIR / configs.IMAGE_TRACING_EXTRACT_CONFIGS_FILENAME
-        # logger.info(f"Resolved extract config path: {path}")
-    elif kind == "class_registry":
-        p = directories.CONFIG_DIR / configs.CLASS_REGISTRY_FILENAME
-        # logger.info(f"Resolved class registry config path: {path}")
-    elif kind == "class_run_scheme":
-        p = directories.CONFIG_DIR / configs.CLASS_RUN_SCHEME_CONFIGURATIONS_FILENAME
-        # logger.info(f"Resolved class run scheme config path: {path}")
-    else:
-        logger.error(f"Unsupported config kind: {kind}")
-        raise ValueError(f"{kind} Config path does not exist: {p}")
-
-    if not p.exists():
-        logger.error(f"{kind} Config path does not exist: {p}")
-        raise ValueError(f"{kind} Config path does not exist: {p}")
-    return p
-
-def load_yaml(path: Path) -> Dict[str, Any]:
-    """Load YAML file, returning an empty dict on failure with logging."""
-    try:
-        logger.info(f"Loading config from {path}...")
-        with path.open("r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        logger.info(f"Using config: {path}")
-        return dict(data)
-    except FileNotFoundError:
-        logger.error(f"Config not found at {path}; using defaults where possible.")
-        return {}
-    except Exception as exc:  # pragma: no cover - defensive
-        logger.error(f"Failed to load YAML config at {path}: {exc}")
-        return {}
-
-#--- Config builders ------------------------------------------------------
-def build_extract_config(raw: Dict[str, Any], base_dir: Path | None = None) -> ExtractConfig:
-    """Convert raw dict from YAML into :class:`ExtractConfig`.
-
-    Relative paths in the YAML are resolved against ``base_dir`` (the YAML
-    file's folder), so a world config works wherever the repo is checked out.
-    """
-
-    def _to_path(key: str, default: Path | None = None) -> Path | None:
-        val = raw.get(key, default)
-        if val in (None, ""):
-            return None
-        p = val if isinstance(val, Path) else Path(val)
-        if base_dir is not None and not p.is_absolute():
-            p = (base_dir / p).resolve()
-        return p
-
-    extract_cfg = ExtractConfig(
-        image=_to_path("image"),
-        class_run_scheme_configurations_path=_to_path("class_run_scheme_configurations_path", resolve_config_path(None, kind="class_run_scheme")),
-        class_registry_path=_to_path("class_registry_path", resolve_config_path(None, kind="class_registry")),
-        out_dir=_to_path("out_dir"),
-        xmin=raw.get("xmin"),
-        ymin=raw.get("ymin"),
-        xmax=raw.get("xmax"),
-        ymax=raw.get("ymax"),
-        crs=raw.get("crs", "EPSG:3857"),
-        min_points=raw.get("min_points"),
-        min_area=raw.get("min_area"),
-        log_file_name=raw.get("log_file_name"),
-        verbose=raw.get("verbose", False),
-        compute_extent_polygons=raw.get("compute_extent_polygons", True),
-        add_parity=raw.get("add_parity", True),
-    )
-    # print("verbose:",raw.get("verbose"))
-    # print("extract_cfg.verbose:",extract_cfg.verbose)
-    # print(bool(extract_cfg.verbose))
-
-    return extract_cfg
-
+# --- Builders: resolved values -> dataclasses ------------------------------
 def build_run_scheme_config(raw: Dict[str, Any]) -> RunSchemeConfig:
     rs_raw = raw.get("run_scheme") or {}
     run_scheme: Dict[str, Dict[Parity, int]] = {}
@@ -432,138 +303,48 @@ def validate_scheme_against_registry(*, scheme: RunSchemeConfig, registry: Class
         if missing:
             raise ValueError(f"run_scheme section '{section}' references missing ids: {missing}")
 
-#--- Public API -----------------------------------------------------------        
-def read_config_file(
-    path: Path | str | None,
-    *,
-    kind: ConfigKind,
-) -> ExtractConfig | ClassRegistry | RunSchemeConfig | ClassConfig:
-    """Read a YAML config file into a typed dataclass.
+#--- Public API -----------------------------------------------------------
+def class_config_from_input(cfg: InputConfig, *, validate: bool = True) -> ClassConfig:
+    """The class registry and run scheme from a run's resolved config.
 
-    Parameters
-    ----------
-    path
-        Path to a YAML file, or ``None`` to use project defaults
-        for the given ``kind``.
-    kind
-        "extract" for world/image extraction configs (``ExtractConfig``)
-        "class_registry" for class registry configs (``ClassRegistry``)
-        "class_run_scheme" for class run scheme configs (``RunSchemeConfig``)
+    Both come from shared config files a stage includes
+    (config/shared/class_registry.yml, class_run_scheme.yml).
     """
-    print(f"Reading config file for kind='{kind}' with path='{path}'...")
-    
-    if kind == "class_configs":
-        class_reg_path = resolve_config_path(path, "class_registry")
-        logger.info(f"Loaded class registry from {class_reg_path}")
-        class_reg_raw = load_yaml(class_reg_path)
-        
-        class_run_scheme_path = resolve_config_path(path, "class_run_scheme")
-        logger.info(f"Loaded class run scheme from {class_run_scheme_path}")
-        class_run_scheme_raw = load_yaml(class_run_scheme_path)
+    for key in ("classes", "run_scheme"):
+        if key not in cfg:
+            fail(logger, f"Config has no '{key}' section; include config/shared/{'class_registry' if key == 'classes' else 'class_run_scheme'}.yml in the stage file.", KeyError)
+    registry = build_class_registry({"classes": cfg.raw("classes")})
+    scheme = build_run_scheme_config({"run_scheme": cfg.raw("run_scheme")})
+    return build_class_resolver(registry=registry, scheme=scheme, validate=validate)
 
 
-        return build_class_resolver(registry=build_class_registry(class_reg_raw), scheme=build_run_scheme_config(class_run_scheme_raw), validate=False)
-    
-    resolved = resolve_config_path(path, kind)
-    raw = load_yaml(resolved)
-    
-    if kind == "extract":
-        return build_extract_config(raw, base_dir=resolved.parent)
+def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "sketch_image") -> ExtractConfig:
+    """An ExtractConfig for a sketch run, from its PipelineConfig.
 
-    elif kind == "class_registry":
-        reg = build_class_registry(raw)
-        logger.info(f"Loaded class registry from {resolved}")
-        return reg
-    
-    elif kind == "class_run_scheme":
-        scheme = build_run_scheme_config(raw)
-        logger.info(f"Loaded class run scheme from {resolved}")
-        return scheme
+    The image is the stage's fetchable (the newest matching source file), the
+    output folder is the world's generated/ folder, and every tunable comes
+    from the merged config (shared defaults, then the world's overrides).
+    """
+    cfg = p.cfg
+    return ExtractConfig(
+        image=p.transfers.fetchables.get(image_fetchable).path,
+        out_dir=p.dirs.world.generated,
+        class_config=class_config_from_input(cfg),
+        xmin=cfg.get_float("grid.XMIN"),
+        ymin=cfg.get_float("grid.YMIN"),
+        xmax=cfg.get_float("grid.XMAX"),
+        ymax=cfg.get_float("grid.YMAX"),
+        crs=cfg.get_str("grid.CRS"),
+        min_points=cfg.get_int("vectorize.MIN_POINTS"),
+        min_area=cfg.get_float("vectorize.MIN_AREA"),
+        compute_extent_polygons=cfg.get_bool("sketch.COMPUTE_EXTENT_POLYGONS"),
+        add_parity=cfg.get_bool("sketch.ADD_PARITY"),
+        verbose=p.verbose,
+    )
 
-    # Defensive; Literal typing should prevent this
-    raise ValueError(f"Unsupported config kind: {kind}")
 
 def read_class_resolver_from_extract(extract: ExtractConfig) -> ClassConfig:
-    registry = read_config_file(extract.class_registry_path, kind="class_registry")
-    scheme = read_config_file(extract.class_run_scheme_configurations_path, kind="class_run_scheme")
-
-    return build_class_resolver(registry=registry, scheme=scheme, validate=True)
-
-if __name__ == "__main__":
-    """Minimal test harness for config loading.
-
-    - Loads default extract and class configs (using project defaults)
-    - Prints a brief summary to verify dataclass construction
-    """
-    from pprint import pprint
-    try:
-        logger.info("Testing read_config_file for 'extract'...")
-        extract_cfg = read_config_file(None, kind="extract")
-        print("-"*100)
-        print("ExtractConfig summary:")
-        pprint(extract_cfg.__dict__)
-        print('-'*100, sep='\n')
-    # ------------------------------------------------------------------
-        logger.info("Testing ClassConfig construction from ExtractConfig...")
-        # class_cfg = read_class_resolver_from_extract(extract_cfg)
-        class_cfg = read_config_file(None, kind="class_configs")
-        logger.success("ClassConfig loaded successfully from ExtractConfig.")
-        print("-"*100)
-        
-        print("ClassConfig summary:")
-        pprint(class_cfg.__dict__)
-        print('-'*100, sep='\n')
-
-        # logger.process_step("Resolving class for section='base', parity='odd'...")
-        # section_id, section_class = class_cfg.resolve(section="base", parity="odd")
-        # print(f"{section_id=}, {section_class=}")
-        # print('-'*100, sep='\n')
-
-        # logger.process_step("Getting even and odd defs...")
-        # even_defs, odd_defs = class_cfg.get_even_odd_configs()
-        # print("Even defs:")
-        # pprint(even_defs)
-        # print("Odd defs:")
-        # pprint(odd_defs)
-        # print('-'*100, sep='\n')
-
-        logger.process_step("Getting run scheme sections...")
-        print(class_cfg.get_run_scheme_sections())
-        print('-'*100, sep='\n')
-
-        # print(class_cfg.get_roles(section="terrain", role="mountain"))
-        print(class_cfg.get_roles(schema="terrain", role=None))
-
-        print('-'*100, sep="\n")
-        print("Getting registry defines for schema='terrain' and role=None...")
-        filtered_defines = class_cfg.get_registry_colors("terrain", role=None)
-        pprint(filtered_defines)
-        # for section_classification in class_cfg.get_run_scheme_sections():
-        #     even_id, even_def = even_defs[section_classification]
-        #     odd_id, odd_def = odd_defs[section_classification]
-        #     logger.info(f"[{section_classification}] even -> {even_id} ({even_def.name})")
-        #     logger.info(f"[{section_classification}]  odd -> {odd_id} ({odd_def.name})")
-        #     print()
-
-    # ------------------------------------------------------------------
-    #     logger.info("Testing read_config_file for 'class_registry'...")
-    #     class_registry_cfg = read_config_file(None, kind="class_registry")
-    #     print("ClassConfig summary:")
-    #     pprint(class_registry_cfg.__dict__)
-    #     print('-'*100)
-    #      ------------------------------------------------------------------
-    #     logger.info("Testing read_config_file for 'class_run_scheme'...")
-    #     scheme = read_config_file(None, kind="class_run_scheme")
-    #     print("RunSchemeConfig summary:")
-    #     pprint(scheme.__dict__)
-    #     print('-'*100)
-    #     # ------------------------------------------------------------------
-        
-    #     logger.info("Testing ClassConfig construction...")
-    #     resolver = build_class_resolver(registry=class_registry_cfg, scheme=scheme)
-    #     # print("ClassConfig summary:")
-    #     # print(resolver)
-
-    except Exception as exc:
-        logger.error(f"Config models self-test failed: {exc}")
-
+    """The ClassConfig an ExtractConfig carries (set by extract_config_from_pipeline)."""
+    if extract.class_config is None:
+        fail(logger, "ExtractConfig has no class_config; build it with extract_config_from_pipeline().", ValueError)
+    return extract.class_config

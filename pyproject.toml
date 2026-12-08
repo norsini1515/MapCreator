@@ -25,12 +25,18 @@ dependencies = [
   "affine>=2.4",      # <-- pixel->world transform
 ]
 
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["mapcreator*"]   # <-- include subpackages like mapcreator.cli
 
 [tool.setuptools.package-data]
-mapcreator = ["config/*.yml"]
+mapcreator = ["config/shared/*.yml", "config/stages/*.yml"]
 
 [project.scripts]
 mapc = "mapcreator.cli.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

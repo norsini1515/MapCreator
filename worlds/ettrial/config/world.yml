@@ -1,0 +1,20 @@
+# world.yml (Ettrial)
+# World settings. Included by every stage after shared/defaults.yml, so any
+# key here overrides the default.
+
+world:
+  NAME: Ettrial
+
+grid:
+  XMIN: 0
+  YMIN: 0
+  XMAX: 3800
+  YMAX: 3800
+
+vectorize:
+  MIN_AREA: 4.0
+
+sources:
+  # Source art lives on this machine, under MAPCREATOR_DATA_ROOT.
+  SKETCH_DIR: "${env.DATA_ROOT}/${env.WORLD}/legacy"
+  SKETCH_GLOB: "baseland_*.jpg"       # newest match by date in the name, e.g. baseland_12182025_1.jpg

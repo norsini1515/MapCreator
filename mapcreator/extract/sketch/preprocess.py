@@ -126,7 +126,6 @@ import os
 
 from mapcreator import log
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
-from mapcreator.config import paths as _dirs
 
 logger = log.getLogger(__name__)
 
@@ -138,11 +137,11 @@ def show_step(title: str,
                max_w: int = 1280, 
                max_h: int = 900, 
                wait_ms: int = 0, 
-               out_dir: Path = _dirs.TEST_DATA_DIR
+               out_dir: Path | None = None
                ) -> None:
     """Show an image scaled to fit on screen using a resizable window and optionally save the step.
     Set wait_ms=0 to wait for a key; >0 waits that many milliseconds.
-    If save=True, writes a PNG of the original-sized (non-resized) image to data/processed/test_data.
+    If save=True and out_dir is given, writes a PNG of the original-sized (non-resized) image there.
     """
     if not verbose:
         return
@@ -150,9 +149,8 @@ def show_step(title: str,
     if disp is None:
         return
     # Optional save of original-scale frame
-    if save:
+    if save and out_dir is not None:
         try:
-            out_dir = _dirs.TEST_DATA_DIR
             out_dir.mkdir(parents=True, exist_ok=True)
             fname = re.sub(r"[^A-Za-z0-9._-]+", "_", title.strip()) + ".png"
             write_image(out_dir / fname, to_u8_for_display(img), log=False)
@@ -620,51 +618,28 @@ def process_image(
     return land_mask, filled_path
 
 if __name__ == "__main__":
-    import os
-    import datetime
-    timstamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    timstamp = ""
-    # src = _dirs.RAW_DATA_DIR / "baseland_12182025_1.jpg"
-    src = _dirs.RAW_DATA_DIR / "mountain_layer_02082026.png"
-    # src =_dirs.PROCESSED_DATA_DIR / 'base_class_map.tif'
-    # src = _dirs.RAW_DATA_DIR / "baseland_12182025_1.jpg"
-    outline_png = _dirs.TEST_DATA_DIR / f"test_centerline_outline_{timstamp}.png"
-    # filled_png = _dirs.TEST_DATA_DIR / "test_centerline_outline_filled.png"
+    # Probe an image's colors: python -m mapcreator.extract.sketch.preprocess <image>
+    import sys
 
-    logger.info(f"Testing process_image with: {src}")
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python -m mapcreator.extract.sketch.preprocess <image>")
+    src = sys.argv[1]
+    log.configure("mapcreator", level=log.INFO)
+    logger.info(f"Probing colors in: {src}")
 
-    # _gray_probe = cv2.imread(src, cv2.IMREAD_GRAYSCALE)
-    # cv2.imshow("gray probe", _gray_probe)
     color_probe = cv2.imread(src, cv2.IMREAD_COLOR)
     if color_probe is None:
         raise RuntimeError(f"cv2.imread returned None for: {src}")
-    
+
     logger.info(f"shape: {color_probe.shape}")
     logger.info(f"dtype: {color_probe.dtype}")
     logger.info(f"min/max: {color_probe.min()}/{color_probe.max()}")
-    cv2.imshow("color probe", color_probe)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
 
     pixels = color_probe.reshape(-1, 3)
     unique, counts = np.unique(pixels, axis=0, return_counts=True)
-
     palette = {
         f"#{r:02X}{g:02X}{b:02X}": int(cnt)
         for (b, g, r), cnt in zip(unique, counts)
     }
-
-    for k, v in palette.items():
+    for k, v in sorted(palette.items(), key=lambda kv: -kv[1])[:40]:
         logger.info(f"{k}: {v}")
-
-
-    # land_mask, filled_path = process_image(src_path=src, out_path=outline_png, verbose=True)    
-    # try:
-    #     os.startfile(str(filled_path))
-    # except Exception as e:
-    #     logger.error(f"Failed to open filled image: {e}")
-
-    
-
-
-    

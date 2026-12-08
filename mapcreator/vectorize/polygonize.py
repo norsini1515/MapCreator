@@ -17,13 +17,17 @@ from shapely.ops import unary_union
 from shapely.geometry import Polygon, box, MultiPolygon
 from shapely.validation import explain_validity
 
-from mapcreator.config.constants import MIN_POINTS, MIN_AREA
 from mapcreator.vectorize.contours import ContourTree, _cnt_coords
 from mapcreator import log
 from mapcreator.geo.transform import apply_affine_to_gdf
 from mapcreator.config.models import ExtractConfig
 
 logger = log.getLogger(__name__)
+
+# Fallbacks when a caller passes no thresholds. Runs take theirs from the
+# config (vectorize.MIN_AREA, vectorize.MIN_POINTS in config/shared/defaults.yml).
+MIN_AREA: float = 2.0
+MIN_POINTS: int = 3
 
 def _extent_polygon(width: int, height: int) -> Polygon:
     # Build extent in PIXEL space (0..width, 0..height). We transform to map coords later.

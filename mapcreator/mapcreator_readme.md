@@ -16,13 +16,18 @@ The package is laid out by pipeline stage, so folders follow the data:
 
 ## What to know before jumping in
 
-- **Settings live in `config/`.** Defaults ship as YAML there; each world
-  overrides them in `worlds/<world>/config/`. Code reads settings through
-  `config.models.read_config_file`, never raw dicts.
-- **Paths come from `config/paths.py`.** Nothing hard-codes a machine path; the
-  repo works wherever it is checked out.
+- **Every run starts with `init_pipeline_config`** (the CLI's `start_run`). It
+  reads the runtime values, resolves the stage's YAML, builds the world's
+  folders, configures logging once, and finds the input files.
+- **Settings live in YAML.** Shared defaults and configurations in
+  `config/shared/`, one inputs file per stage in `config/stages/`, world
+  overrides in `worlds/<world>/config/world.yml`. Code reads them through the
+  run's `InputConfig` (`p.cfg.get_float("vectorize.MIN_AREA")`), never raw dicts.
+- **Paths come from the layout** (`p.dirs.world.generated`) and source files from
+  fetchables (`p.transfers.fetchables.sketch_image.path`). Nothing hard-codes a
+  machine path.
 - **Logging.** Modules get `logger = log.getLogger(__name__)` and never set up
-  output. Each CLI command calls `configure_logging(<process>)` once, first.
+  output; the run setup does that once.
 - **No logic in the CLI or apps.** They parse arguments and call stage
   functions, so anything a command does can be done from Python.
 - **Style.** Type hints everywhere. Prefer public helper functions over
@@ -33,5 +38,5 @@ The package is laid out by pipeline stage, so folders follow the data:
 - Several modules import each other's private helpers (`geo.rasters._hex_to_rgb`
   in `edits/`, `vectorize.contours._cnt_coords` in `polygonize`). These should
   become public.
-- `config/constants.py` mixes world settings (`WORLD_NAME`) with code
-  defaults; world settings belong in the world's config.
+- The sketch workflow names its own output files; they should become
+  deliverables in the stage file.

@@ -38,8 +38,6 @@ extract_all() returns: (land_gdf, waterbody_gdf, ocean_gdf, merged_gdf, bin_img)
 from pathlib import Path
 import sys
 from typing import Tuple, Union
-from attr import validate
-from cv2 import merge
 import numpy as np
 import geopandas as gpd
 import pandas as pd
@@ -51,11 +49,9 @@ from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygo
 from mapcreator.geo.transform import affine_from_meta
 from mapcreator.geo.rasters import build_class_raster
 
-from mapcreator.config import paths as _dirs
 from mapcreator import log
 from mapcreator.extract.sketch.image_utils import detect_dimensions
 from mapcreator.geo.gdf_tools import merge_gdfs
-from mapcreator.config import constants as configs
 from mapcreator.geo.exporters import export_gdf, export_gdfs
 from mapcreator.config.models import (
     ExtractConfig, ClassConfig, ClassDef,
@@ -71,21 +67,17 @@ def _validate_output_dir_meta(
         ) -> Tuple[Path | None, bool]:
     """Validate output directory and determine whether to write outputs.
 
-    If `out_dir` is missing and verbosity is enabled, default to the test data
-    directory plus `test_data_default_subfolder`.
+    Outputs are written when `out_dir` is given. Without one, nothing is
+    written, even when verbose (the CLI always passes the world's generated/
+    folder). `test_data_default_subfolder` is kept for callers and unused.
     """
-    verbose = tracing_cfg.verbose
-    write_outputs = (out_dir is not None) or verbose in (True, "info", "debug")
+    write_outputs = out_dir is not None
 
     if out_dir is not None:
         if isinstance(out_dir, str):
-            out_dir = Path(out_dir).resolve() #
-
-    if verbose in (True, "info", "debug"):
-        if out_dir is None:
-            logger.setting_config("Verbose Mode is On; Output directory not specified, defaulting to test data directory.")
-            out_dir = _dirs.TEST_DATA_DIR / test_data_default_subfolder
-            out_dir.mkdir(parents=True, exist_ok=True)
+            out_dir = Path(out_dir).resolve()
+    elif tracing_cfg.verbose in (True, "info", "debug"):
+        logger.debug("No output directory given; intermediate outputs are not written.")
 
     return out_dir, write_outputs
 

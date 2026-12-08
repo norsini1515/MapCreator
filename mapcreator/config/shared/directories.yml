@@ -1,0 +1,19 @@
+# directories.yml
+# The world folder structure. Every world gets the same layout, built from the
+# runtime values (${env.*}, see mapcreator/environ/runtime_env.py).
+#
+# Each entry: name (becomes dirs.<section>.<name>), dir, and an optional parent
+# in the same section. No parent means a root: dir is an absolute path.
+# A world (or stage) file can add entries, or replace one by repeating its name.
+#
+# Source art is not here: it lives under MAPCREATOR_DATA_ROOT and is found
+# through each stage's fetchables.
+
+dirs:
+  world:
+    - {name: root,      dir: "${env.REPO_ROOT}/worlds/${env.WORLD}"}
+    - {name: config,    parent: root,      dir: config}       # world settings (tracked)
+    - {name: edits,     parent: root,      dir: edits}        # edit layers (tracked)
+    - {name: generated, parent: root,      dir: generated}    # pipeline output (ignored)
+    - {name: logs,      parent: root,      dir: logs}         # run logs (ignored)
+    - {name: logdir,    parent: logs,      dir: "${env.PROCESS}"}   # this run's command
