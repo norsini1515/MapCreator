@@ -64,7 +64,7 @@ def build_directories(dirs: DirectoryConfig, *, dry_run: bool = False) -> list[s
         if dry_run:
             continue
         try:
-            # A root may sit under folders the layout doesn't declare (worlds/).
+            # A root may sit under folders the layout doesn't declare.
             path.mkdir(parents=entry in dirs.roots, exist_ok=True)
         except OSError as exc:
             failures.append(f"{entry.id} {path}: {exc.strerror or exc}.")

@@ -1,7 +1,7 @@
 # environ
 
 The configuration layer every run starts with. One call turns a stage's inputs
-YAML plus the runtime values into everything a command needs: the resolved
+YAML into everything a command needs: the resolved
 config, the world's directory layout (built on disk), the stage's input and
 output files, and an open run log.
 
@@ -14,18 +14,18 @@ out_dir  = p.dirs.world.generated                      # Path
 sketch   = p.transfers.fetchables.sketch_image.path    # newest matching file
 ```
 
-Nothing in a stage reads `os.environ`, builds a path by hand, or globs for its
-own inputs. If it is configuration, it comes through here.
+Nothing reads environment variables, builds a path by hand, or globs for its
+own inputs. If it is configuration, it is in YAML and comes through here.
 
 ## Module layout
 
 ```
 environ/
-├── runtime_env.py         the runtime values (${env.*}): world, data root, process, repo root, user, timestamp
 ├── config_parser.py       inputs YAML -> InputConfig: include merging and ${...} interpolation
 ├── input_config.py        InputConfig: the resolved mapping with typed get_* accessors
 ├── files_config.py        FilesConfig: fetchables (inputs) and deliverables (outputs)
-├── pipeline_config.py     PipelineConfig.build() / init_pipeline_config(): puts it all together
+├── pipeline_config.py     PipelineConfig.build() / init_pipeline_config(): puts it all together;
+│                          build_run_values(): the two values only the run knows (${env.*})
 ├── keywords.py            the reserved YAML keywords, in one place
 └── directory_management/  the directory layout model and the code that builds it on disk
 ```
@@ -34,8 +34,8 @@ See `directory_management/directory_management_readme.md` for the layout itself.
 
 ## What `build()` does, in order
 
-1. **The runtime values** (`build_runtime_env()`): world, data root, process,
-   repo root, user, timestamp. The only place the environment is read.
+1. **The run values** (`build_run_values()`): the process name and the run
+   timestamp.
 2. **Parse the inputs YAML** (`ConfigParser.parse()`): merge the includes,
    interpolate `${...}`, return an `InputConfig`.
 3. **Resolve the directory layout** (`DirectoryConfig`). Pure: nothing on disk
@@ -43,8 +43,8 @@ See `directory_management/directory_management_readme.md` for the layout itself.
 4. **Configure logging, once.** Console plus a run log in `run.LOG_DIR`, named
    `run.LOG_FILE`, at DEBUG when `verbose` or `run.VERBOSE` is set. It comes
    after steps 1 to 3 because the log folder comes from the layout; a failure
-   before this point is raised with its message, so it still reaches the
-   terminal.
+   before this point (a bad YAML, an unknown reference) is raised with its
+   message, so it still reaches the terminal.
 5. **Build the layout on disk**: make missing folders, leave the rest alone.
 6. **The transferable files** (`FilesConfig`). Fetchables are globbed now, so a
    missing input fails the build and names every miss at once.
@@ -52,19 +52,19 @@ See `directory_management/directory_management_readme.md` for the layout itself.
 The result is a `PipelineConfig` holding `cfg`, `dirs`, `transfers`, `env`,
 `process`, `world`, `verbose` and `log_path`.
 
-## The runtime values
+## Run values and the world
+
+Only two values come from the run itself, as `${env.*}`:
 
 | Key | Source |
 |---|---|
-| `WORLD` | `--world`, else `MAPCREATOR_WORLD` |
-| `DATA_ROOT` | `MAPCREATOR_DATA_ROOT`: the folder on this machine that holds source art |
-| `PROCESS` | the command name (`extract-all`, `paint`, ...) |
-| `REPO_ROOT` | this checkout, from the package location |
-| `USER`, `HOME` | the current user |
+| `PROCESS` | the command name (`extract-all`, `paint`, ...); names the log folder |
 | `RUN_TIMESTAMP` | when the run started, `%Y%m%d_%H%M%S` |
 
-`WORLD` and `DATA_ROOT` have no defaults: a guessed world or data folder reads
-or writes the wrong files. Set them once per machine.
+Everything else is config. The world is its folder: `WORLD_ROOT` in
+`config/shared/directories.yml`, with the world's settings in
+`config/world.yml`. To run on another machine or world, change `WORLD_ROOT`
+(or override it from a local inputs file that includes the stage).
 
 ## Inputs files
 
@@ -79,12 +79,12 @@ include:
   - ../shared/defaults.yml
   - ../shared/class_registry.yml
   - ../shared/class_run_scheme.yml
-  - ${env.REPO_ROOT}/worlds/${env.WORLD}/config/world.yml
+  - ../world.yml
 
 fetchables:
   - name: sketch_image
     glob: "${sources.SKETCH_GLOB}"
-    location: "${sources.SKETCH_DIR}"
+    location: "${dirs.world.sources}"
 ```
 
 Shared configurations, like the class registry, are just files a stage
@@ -95,7 +95,14 @@ includes. Every world uses the same ones unless its `world.yml` overrides a key.
 `include:` takes one path or a list. A relative path is taken from the
 including file's folder; an absolute path is used as is. An include path can
 use `${env.*}` references, filled in before the file is read; other `${...}`
-references are refused there, because config values are not merged yet. The
+references are refused there, because config values are not merged yet.
+
+That makes a local override file easy: include a stage and change a value.
+
+```yaml
+include: <repo>/mapcreator/config/stages/extract_sketch.yml
+WORLD_ROOT: "D:/map_data/Ettrial"
+``` The
 merge is a deep merge of mappings, and the including file wins:
 
 * With a list of includes, later files override earlier ones, and the including
@@ -116,9 +123,9 @@ must have resolved, or the parse fails naming the leftovers.
 
 | Form | Resolves to | Example |
 |---|---|---|
-| `${env.KEY}` | a runtime value (strict: unknown keys fail) | `${env.WORLD}` |
-| `${KEY}` | a config value, by bare name if it is unique | `${SKETCH_DIR}` |
-| `${section.KEY}` | a config value, by dotted path | `${sources.SKETCH_DIR}` |
+| `${env.KEY}` | a run value (strict: unknown keys fail) | `${env.PROCESS}` |
+| `${KEY}` | a config value, by bare name if it is unique | `${WORLD_ROOT}` |
+| `${section.KEY}` | a config value, by dotted path | `${sources.SKETCH_GLOB}` |
 | `${dirs.section.name}` | a directory in the layout (left for `DirectoryConfig`) | `${dirs.world.logdir}` |
 
 Inside the `dirs` section itself, directory references are written relative:
@@ -132,7 +139,7 @@ cfg.get_str("world.NAME")
 cfg.get_int("vectorize.MIN_POINTS")
 cfg.get_float("grid.XMAX")
 cfg.get_bool("run.VERBOSE")            # true/false/yes/no/1/0, case-insensitive
-cfg.get_path("sources.SKETCH_DIR")
+cfg.get_path("WORLD_ROOT")
 cfg.get_list("SCHEMAS", sep=";")       # a YAML list, or a ';'-separated string
 cfg.get_int("RETRIES", 3)              # a default instead of an error
 cfg.require(["grid.CRS", "world.NAME"])
@@ -150,7 +157,7 @@ A stage declares its files in its inputs YAML instead of finding them in code:
 fetchables:                       # inputs: must exist when the run starts
   - name: sketch_image
     glob: "baseland_*.jpg"
-    location: "${env.DATA_ROOT}/${env.WORLD}/legacy"
+    location: "${dirs.world.sources}"
 
 deliverables:                     # outputs: written by the stage
   - name: class_raster
@@ -181,10 +188,9 @@ theirs.
 
 ## Design decisions
 
-* **No `os.environ` mutation, one place that reads it.** The same inputs
-  resolve the same way from the CLI, a script or a test.
-* **No silent defaults for where things go.** World and data root are explicit
-  or the run fails.
+* **No environment variables.** Where the world lives and how it's set up is
+  config, visible and reviewable; the same inputs resolve the same way from the
+  CLI, a script or a test.
 * **Composition, not inheritance.** `DirectoryConfig` and `FilesConfig` wrap an
   `InputConfig` and give a typed view of one part of it.
 * **YAML declares, code consumes.** Settings, folders and file locations live
@@ -202,7 +208,7 @@ theirs.
 | `tests/test_config.py` | `InputConfig` accessors and lookup, parsing, interpolation, include merging |
 | `tests/test_directories.py` | the layout model, references, building on disk |
 | `tests/test_files.py` | newest-file ranking, fetchables, deliverables |
-| `tests/test_pipeline.py` | `init_pipeline_config()` end to end with the shared config files; runtime values |
+| `tests/test_pipeline.py` | `init_pipeline_config()` end to end with the real stage and shared config files; run values |
 | `tests/test_errors.py` | `fail()`: exception types, chaining, the log record's line |
 
 `pytest` from the repo root runs everything.

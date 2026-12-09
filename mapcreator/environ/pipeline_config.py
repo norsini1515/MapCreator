@@ -1,8 +1,8 @@
 """
 PipelineConfig, the config of configs for one run, and init_pipeline_config(),
-the single entry point every CLI command calls. Reads the runtime values,
-resolves the stage's inputs YAML into config, resolves and builds the world's
-directory layout, configures logging once, and finds the stage's input files.
+the single entry point every CLI command calls. Resolves the stage's inputs
+YAML into config, resolves and builds the world's directory layout, configures
+logging once, and finds the stage's input files.
 
     from mapcreator.environ import init_pipeline_config
     p = init_pipeline_config("extract_sketch", process="extract-all")
@@ -17,6 +17,8 @@ mapcreator.environ.pipeline_config
 from __future__ import annotations
 
 import logging
+import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +28,26 @@ from .config_parser import ConfigParser
 from .directory_management import DirectoryConfig
 from .files_config import FilesConfig
 from .input_config import InputConfig
-from .runtime_env import build_runtime_env
 
 logger = log.getLogger(__name__)
 
 STAGES_DIR = Path(__file__).resolve().parents[1] / "config" / "stages"
+
+_PROCESS_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def build_run_values(process: str) -> dict[str, str]:
+    """
+    The values ${env.*} references resolve against: what only the run knows.
+
+    PROCESS       : the run's name (the CLI command); names its log folder
+    RUN_TIMESTAMP : when the run started, %Y%m%d_%H%M%S
+
+    Everything else (where the world lives, its settings) is config.
+    """
+    if not _PROCESS_NAME.match(process or ""):
+        fail(logger, f"Process name {process!r} must be letters, digits, '_' or '-' (it names a log folder).")
+    return {"PROCESS": process, "RUN_TIMESTAMP": datetime.now().strftime("%Y%m%d_%H%M%S")}
 
 
 def stage_path(stage: str | Path) -> Path:
@@ -50,15 +67,15 @@ def stage_path(stage: str | Path) -> Path:
 
 class PipelineConfig:
     """
-    Assembled run context: runtime values, resolved config, typed directories,
-    the stage's files, and the run log.
+    Assembled run context: resolved config, typed directories, the stage's
+    files, and the run log.
 
     Build with init_pipeline_config() (or PipelineConfig.build()); commands
     read what they need off the instance:
         p.cfg        # InputConfig: everything, through typed get_*()
         p.dirs       # DirectoryConfig: typed Path attributes
         p.transfers  # FilesConfig: fetchables (inputs) and deliverables (outputs)
-        p.env        # the runtime values (${env.*})
+        p.env        # the run values (${env.*}): PROCESS, RUN_TIMESTAMP
         p.process, p.world, p.verbose, p.log_path
     """
 
@@ -82,7 +99,7 @@ class PipelineConfig:
         self.log_path = log_path
 
         self.process: str = env["PROCESS"]
-        self.world: str = env["WORLD"]
+        self.world: str = cfg.get_str("world.NAME")
 
     # ------------------------------------------------------------------
     # Construction
@@ -93,7 +110,6 @@ class PipelineConfig:
         stage: str | Path,
         *,
         process: str,
-        world: str | None = None,
         verbose: bool = False,
         resolve_fetchables: bool = True,
         to_file: bool = True,
@@ -104,7 +120,6 @@ class PipelineConfig:
 
         stage              : a stage name in config/stages/ or a path to an inputs YAML.
         process            : the run's name (the CLI command); names the log folder and file.
-        world              : overrides MAPCREATOR_WORLD.
         verbose            : DEBUG logging; also turned on by run.VERBOSE in the config.
         resolve_fetchables : bind each fetchable to its newest matching file now
                              (a missing input fails the build). False skips.
@@ -112,13 +127,13 @@ class PipelineConfig:
 
         Logging is configured exactly once, after the config and layout are
         resolved, because the log folder comes from the layout. A failure
-        before that point (a missing variable, a bad YAML) is raised with its
+        before that point (a bad YAML, an unknown reference) is raised with its
         message, so it still reaches the terminal.
         """
         inputs_path = stage_path(stage).resolve()
 
-        # -- runtime values, config, layout (pure: nothing on disk changes) ----
-        env = build_runtime_env(process, world)
+        # -- run values, config, layout (pure: nothing on disk changes) --------
+        env = build_run_values(process)
         cfg = ConfigParser(env=env).parse(inputs_path)
         dirs = DirectoryConfig(cfg)
         verbose = verbose or cfg.get_bool("run.VERBOSE", False)
@@ -132,7 +147,7 @@ class PipelineConfig:
             level=log.DEBUG if verbose else log.INFO,
             console=True,
             log_dir=log_dir,
-            filename=cfg.get_str("run.LOG_FILE", f"{env['WORLD']}-{process}_{env['RUN_TIMESTAMP']}"),
+            filename=cfg.get_str("run.LOG_FILE", f"{process}_{env['RUN_TIMESTAMP']}"),
             file_format=cfg.get_str("run.LOG_FILE_FORMAT", "flat"),
             # Under `python -m mapcreator.cli` the entry module's logger is "__main__".
             include=["__main__"],
@@ -143,8 +158,9 @@ class PipelineConfig:
             None,
         )
 
-        logger.section(f"MapCreator: {process} ({cfg.get_str('world.NAME', env['WORLD'])})")
+        logger.section(f"MapCreator: {process} ({cfg.get_str('world.NAME')})")
         logger.info(f"inputs : {inputs_path}")
+        logger.info(f"world  : {dirs.world.root}")
         logger.info(f"log    : {log_path or 'console only'}")
         for key in sorted(env):
             logger.setting_config(f"env.{key} = {env[key]}")
@@ -203,7 +219,6 @@ def init_pipeline_config(
     stage: str | Path,
     *,
     process: str,
-    world: str | None = None,
     verbose: bool = False,
     resolve_fetchables: bool = True,
     to_file: bool = True,
@@ -212,7 +227,6 @@ def init_pipeline_config(
     return PipelineConfig.build(
         stage,
         process=process,
-        world=world,
         verbose=verbose,
         resolve_fetchables=resolve_fetchables,
         to_file=to_file,

@@ -401,7 +401,7 @@ class FilesConfig:
     Both sections are optional in configuration; absent sections yield an empty group.
 
     Each item's `location` may reference the directory layout as
-    ${dirs.<section>.<name>} (e.g. ${dirs.world.rasters}); it is resolved
+    ${dirs.<section>.<name>} (e.g. ${dirs.world.sources}); it is resolved
     through the DirectoryConfig before the Transferable is built.
 
     Construction eagerly resolves fetchables (unless resolve_fetchables=False):

@@ -17,12 +17,14 @@ The package is laid out by pipeline stage, so folders follow the data:
 ## What to know before jumping in
 
 - **Every run starts with `init_pipeline_config`** (the CLI's `start_run`). It
-  reads the runtime values, resolves the stage's YAML, builds the world's
+  resolves the stage's YAML, builds the world's
   folders, configures logging once, and finds the input files.
 - **Settings live in YAML.** Shared defaults and configurations in
-  `config/shared/`, one inputs file per stage in `config/stages/`, world
-  overrides in `worlds/<world>/config/world.yml`. Code reads them through the
+  `config/shared/`, the world's settings in `config/world.yml`, one inputs file
+  per stage in `config/stages/`. Code reads them through the
   run's `InputConfig` (`p.cfg.get_float("vectorize.MIN_AREA")`), never raw dicts.
+- **World data lives outside the repo**, under `WORLD_ROOT`
+  (`config/shared/directories.yml`).
 - **Paths come from the layout** (`p.dirs.world.generated`) and source files from
   fetchables (`p.transfers.fetchables.sketch_image.path`). Nothing hard-codes a
   machine path.

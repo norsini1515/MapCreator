@@ -5,9 +5,9 @@ validates and resolves everything but never touches the filesystem; the code
 that changes disk lives in builder.py.
 
     dirs = DirectoryConfig(cfg)
-    dirs.world.generated        # Path: <repo>/worlds/<world>/generated
-    dirs.world.logdir           # Path: <repo>/worlds/<world>/logs/<process>
-    dirs.resolve("${dirs.world.rasters}/base.tif")
+    dirs.world.generated        # Path: <WORLD_ROOT>/generated
+    dirs.world.logdir           # Path: <WORLD_ROOT>/logs/<process>
+    dirs.resolve("${dirs.world.generated}/rasters/base.tif")
     dirs.build_directories()    # make disk match the layout
 
 The `dirs` section holds sections (world, ...): lists of entries with a name,

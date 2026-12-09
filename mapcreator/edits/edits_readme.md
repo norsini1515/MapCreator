@@ -22,7 +22,7 @@ generated + edits:
   attribute, `edit_river` drawn source to mouth.
 - **Edits are tied to the world grid**, not image pixels, so they survive a
   re-export at a different size.
-- Edit files live in `worlds/<world>/edits/` and are tracked in git.
+- Edit files live in `<WORLD_ROOT>/edits/`, with the rest of the world's data.
 
 ## What to know before jumping in
 

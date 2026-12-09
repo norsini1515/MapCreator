@@ -1,19 +1,20 @@
 # directories.yml
-# The world folder structure. Every world gets the same layout, built from the
-# runtime values (${env.*}, see mapcreator/environ/runtime_env.py).
+# Where the world lives and how its folder is laid out.
 #
+# WORLD_ROOT is the world: everything for it (source art, edits, outputs,
+# logs) lives under this folder, outside the repo. To work on another world,
+# point WORLD_ROOT at its folder. This is the one line that differs between
+# machines when the folder sits somewhere else.
+
+WORLD_ROOT: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"
+
 # Each entry: name (becomes dirs.<section>.<name>), dir, and an optional parent
 # in the same section. No parent means a root: dir is an absolute path.
-# A world (or stage) file can add entries, or replace one by repeating its name.
-#
-# Source art is not here: it lives under MAPCREATOR_DATA_ROOT and is found
-# through each stage's fetchables.
-
 dirs:
   world:
-    - {name: root,      dir: "${env.REPO_ROOT}/worlds/${env.WORLD}"}
-    - {name: config,    parent: root,      dir: config}       # world settings (tracked)
-    - {name: edits,     parent: root,      dir: edits}        # edit layers (tracked)
-    - {name: generated, parent: root,      dir: generated}    # pipeline output (ignored)
-    - {name: logs,      parent: root,      dir: logs}         # run logs (ignored)
-    - {name: logdir,    parent: logs,      dir: "${env.PROCESS}"}   # this run's command
+    - {name: root,      dir: "${WORLD_ROOT}"}
+    - {name: sources,   parent: root, dir: sources}     # source art: Wonderdraft exports, drawings
+    - {name: edits,     parent: root, dir: edits}       # edit layers
+    - {name: generated, parent: root, dir: generated}   # pipeline output
+    - {name: logs,      parent: root, dir: logs}        # run logs
+    - {name: logdir,    parent: logs, dir: "${env.PROCESS}"}   # this run's command

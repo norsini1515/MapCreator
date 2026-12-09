@@ -6,7 +6,7 @@ them (later entries and the including file win), interpolates ${...}
 placeholders to a fixed point, and returns an InputConfig.
 
 Interpolation handles three kinds of reference:
-  - ${env.KEY}  -> the runtime values (runtime_env.py; strict: missing -> error)
+  - ${env.KEY}  -> the run values: PROCESS, RUN_TIMESTAMP (strict: missing -> error)
   - ${KEY}      -> the merged config itself (dotted keys walk nested sections)
   - tree refs   -> a reference into a `dirs` entry list is left for
                    DirectoryConfig to resolve: `${world.logs}` inside the
@@ -15,7 +15,7 @@ Interpolation handles three kinds of reference:
 Performs no os.environ mutation and reads only the values handed in via
 env, so it resolves the same way from the CLI, a script or a test.
 
-    parser = ConfigParser(env={"WORLD": "ettrial", ...})
+    parser = ConfigParser(env={"PROCESS": "extract-all", "RUN_TIMESTAMP": "20261208_2100"})
     cfg    = parser.parse("mapcreator/config/stages/extract_sketch.yml")
 
 mapcreator.environ.config_parser
@@ -50,10 +50,9 @@ class ConfigParser:
     Parameters
     ----------
     env : Mapping[str, str] | None
-        The runtime values that ${env.KEY} refs resolve against (built by
-        runtime_env.build_runtime_env: WORLD, DATA_ROOT, PROCESS, REPO_ROOT,
-        USER, HOME, RUN_TIMESTAMP). If None, no ${env.*} refs are permitted
-        and any will raise.
+        The run values that ${env.KEY} refs resolve against (built by
+        pipeline_config.build_run_values: PROCESS, RUN_TIMESTAMP). If None,
+        no ${env.*} refs are permitted and any will raise.
     """
 
     def __init__(
@@ -227,8 +226,8 @@ class ConfigParser:
     def _include_path(self, yaml_path: Path, include: str) -> Path:
         """
         The file an `include:` entry names. `${env.*}` references are filled in
-        first (the runtime values are known before any file is read), so a
-        path can follow the run, e.g. `${env.REPO_ROOT}/worlds/${env.WORLD}/world.yml`.
+        first (the run values are known before any file is read), so a
+        path can follow the run, e.g. `./${env.PROCESS}_overrides.yml`.
         Other `${...}` references are refused: config values are not merged
         yet when includes are read. Path joining then keeps an absolute path
         as is and takes a relative one from this file's folder.
@@ -357,8 +356,7 @@ class ConfigParser:
             if name not in self.env:
                 msg = (
                     f"Unresolved reference '${{{kw.ENV_NAMESPACE}.{name}}}': "
-                    f"'{name}' is not a runtime value (known: {sorted(self.env)}). "
-                    f"See mapcreator/environ/runtime_env.py."
+                    f"'{name}' is not a run value (known: {sorted(self.env)})."
                 )
                 fail(logger, msg, KeyError)
             return self.env[name]

@@ -15,21 +15,23 @@ The entry point in `pyproject.toml` is `mapcreator.cli.__main__:main`.
 
 ## Before running
 
-Set two variables once per machine:
+Set `WORLD_ROOT` in `mapcreator/config/shared/directories.yml` to the world's
+folder on this machine, and put the source art in `<WORLD_ROOT>/sources/`.
 
-```
-MAPCREATOR_WORLD=ettrial                  # or pass --world
-MAPCREATOR_DATA_ROOT=D:/mapcreator_data   # the folder holding source art
-```
+Every working command takes `--inputs/-i` (a stage name or a path to an inputs
+YAML) and `--verbose/-v`. A small local inputs file can override anything,
+for example `WORLD_ROOT` on another machine:
 
-Every working command takes `--world/-w`, `--inputs/-i` (a stage name or a
-path to an inputs YAML) and `--verbose/-v`.
+```yaml
+include: <repo>/mapcreator/config/stages/extract_sketch.yml
+WORLD_ROOT: "D:/map_data/Ettrial"
+```
 
 ## Adding a command
 
 1. Put it in the module for its group, or start a new module for a new stage.
 2. Decorate with `@app.command("name")` (import `app` from `cli.app`).
-3. First line: `p = start_run(<stage>, "name", world=world, verbose=verbose)`.
+3. First line: `p = start_run(<stage>, "name", verbose=verbose)`.
    That builds the run (config, layout, files) and configures logging, once.
 4. Keep the body thin: read what it needs off `p`, call stage functions, report.
 5. A new module must be imported in `__main__.py` to register its commands.
@@ -39,7 +41,7 @@ path to an inputs YAML) and `--verbose/-v`.
 `start_run` calls `init_pipeline_config`, which configures the `mapcreator`
 logger once:
 
-- file: `worlds/<world>/logs/<process>/<World>-<process>_<timestamp>.log`
+- file: `<WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log`
   (`run.LOG_DIR` and `run.LOG_FILE` in `config/shared/defaults.yml`)
 - level: DEBUG with `--verbose` or `run.VERBOSE: true`, else INFO
 - `include=["__main__"]` so messages land under `python -m` too
@@ -49,5 +51,5 @@ logger once:
 - `recolor` and `paint` take labels and colors from the class registry unless
   `--config` points at a YAML with `classes` (label -> id) and `colors`
   (id -> color) per schema.
-- Errors before logging is configured (a missing variable, a bad YAML) show as
+- Errors before logging is configured (a bad YAML, an unknown reference) show as
   a Python traceback with the message at the bottom.

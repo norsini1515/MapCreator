@@ -9,7 +9,7 @@ run:
   LOG_FILE_FORMAT: flat               # flat | json
 
 world:
-  NAME: "${env.WORLD}"                # display name; worlds set their own
+  NAME: world                         # display name; config/world.yml sets the real one
 
 grid:                                 # the world grid every layer lives on
   CRS: "EPSG:3857"                    # a planar stand-in; the world has no real projection

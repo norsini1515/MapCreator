@@ -7,4 +7,4 @@ include:
   - ../shared/directories.yml
   - ../shared/defaults.yml
   - ../shared/class_registry.yml
-  - ${env.REPO_ROOT}/worlds/${env.WORLD}/config/world.yml
+  - ../world.yml

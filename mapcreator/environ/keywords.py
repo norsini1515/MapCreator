@@ -25,7 +25,7 @@ ENTRY_KEYS: Final = frozenset({"name", "dir", "parent"})
 ENTRY_REQUIRED: Final = ("name", "dir")
 
 # -- interpolation ----------------------------------------------------------------
-ENV_NAMESPACE: Final = "env"                 # ${env.KEY}: the runtime values (runtime_env.py)
+ENV_NAMESPACE: Final = "env"                 # ${env.KEY}: the run values (PROCESS, RUN_TIMESTAMP)
 
 # -- removed keywords -------------------------------------------------------------
 # Removed keyword -> what replaces it. The parser rejects a removed keyword

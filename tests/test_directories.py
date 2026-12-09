@@ -74,21 +74,22 @@ class TestModel:
         with pytest.raises(KeyError, match="no 'dirs'"):
             DirectoryConfig(InputConfig({}))
 
-    def test_layout_from_yaml_with_env(self, tmp_path, yaml_writer):
+    def test_layout_from_yaml_with_root_variable(self, tmp_path, yaml_writer):
         path = yaml_writer(tmp_path, "dirs.yml", (
+            f"WORLD_ROOT: '{(tmp_path / 'Ettrial').as_posix()}'\n"
             "dirs:\n"
             "  world:\n"
-            "    - {name: root, dir: '${env.REPO_ROOT}/worlds/${env.WORLD}'}\n"
+            "    - {name: root, dir: '${WORLD_ROOT}'}\n"
             "    - {name: logdir, parent: root, dir: '${env.PROCESS}'}\n"
         ))
-        cfg = ConfigParser(env={"REPO_ROOT": tmp_path.as_posix(), "WORLD": "ettrial", "PROCESS": "paint"}).parse(path)
-        assert DirectoryConfig(cfg).world.logdir == tmp_path / "worlds" / "ettrial" / "paint"
+        cfg = ConfigParser(env={"PROCESS": "paint"}).parse(path)
+        assert DirectoryConfig(cfg).world.logdir == tmp_path / "Ettrial" / "paint"
 
 
 class TestBuild:
 
     def test_build_creates_then_is_idempotent(self, tmp_path):
-        root = tmp_path / "worlds" / "ettrial"      # worlds/ doesn't exist yet
+        root = tmp_path / "map_data" / "Ettrial"    # map_data/ doesn't exist yet
         dirs = DirectoryConfig(layout(root))
         changes = dirs.build_directories()
         assert len(changes) == 4

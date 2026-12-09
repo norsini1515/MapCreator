@@ -3,8 +3,8 @@
 - recolor: reapply a schema's palette to a class raster
 - paint: burn polygons into a class raster as a class label or ID
 
-Both read config/stages/edit.yml for the world, its layout and the class
-registry. Labels and colors come from the registry unless --config points at a
+Both read config/stages/edit.yml for the world's settings, its layout and
+the class registry. Labels and colors come from the registry unless --config points at a
 YAML with `classes` (label -> id) and `colors` (id -> color) per schema.
 """
 
@@ -15,7 +15,7 @@ import typer
 import yaml
 
 from mapcreator import log
-from mapcreator.cli.app import app, start_run, inputs_option, WORLD_OPTION, VERBOSE_OPTION
+from mapcreator.cli.app import app, start_run, inputs_option, VERBOSE_OPTION
 from mapcreator.config.models import build_class_registry
 from mapcreator.edits.reclass import (
     apply_palette_from_yaml,
@@ -43,16 +43,15 @@ def recolor(
     raster: Path = typer.Argument(..., help="Path to a class raster (base/terrain/climate)."),
     section: str = typer.Option("terrain", "--section", "-s", help="Schema: base|terrain|climate|terrain_character"),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="YAML with classes/colors per schema (default: the class registry)."),
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Reapply a schema's palette to an existing class raster (in place).
 
     Example:
-        mapc recolor worlds/ettrial/generated/rasters/terrain_class_map.tif --section terrain
+        mapc recolor <WORLD_ROOT>/generated/rasters/terrain_class_map.tif --section terrain
     """
-    p = start_run(inputs, "recolor", world=world, verbose=verbose)
+    p = start_run(inputs, "recolor", verbose=verbose)
     apply_palette_from_yaml(raster, palette_config(p, config), section)
 
 
@@ -65,12 +64,11 @@ def paint(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="YAML with classes/colors per schema (default: the class registry)."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output path; if omitted, writes <name>_edited.tif"),
     overwrite: bool = typer.Option(False, "--overwrite", help="Edit the raster in place."),
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Burn polygons into an existing class raster as a class label or ID."""
-    p = start_run(inputs, "paint", world=world, verbose=verbose)
+    p = start_run(inputs, "paint", verbose=verbose)
     burn_polygons_into_class_raster(
         raster_path=raster,
         polygons_path=polygons,

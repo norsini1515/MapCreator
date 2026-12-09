@@ -4,13 +4,11 @@ Command modules (extract, edit) register themselves on `app` when imported;
 mapcreator/cli/__main__.py imports them all.
 
 Every command that does work starts with start_run(...), exactly once: it
-builds the run's PipelineConfig (runtime values, config, layout, files) and
+builds the run's PipelineConfig (config, layout, files) and
 configures logging. See mapcreator/environ/environ_readme.md.
 """
 
 from pathlib import Path
-from typing import Optional
-
 import typer
 
 from mapcreator import log
@@ -21,10 +19,6 @@ app = typer.Typer(no_args_is_help=True)
 logger = log.getLogger(__name__)
 
 # Shared options, so every command spells them the same way.
-WORLD_OPTION = typer.Option(
-    None, "--world", "-w",
-    help="World to run on (a folder under worlds/). Defaults to MAPCREATOR_WORLD.",
-)
 VERBOSE_OPTION = typer.Option(False, "--verbose", "-v", help="DEBUG logging (also: run.VERBOSE in config).")
 
 
@@ -40,18 +34,16 @@ def start_run(
     stage: str | Path,
     process: str,
     *,
-    world: Optional[str] = None,
     verbose: bool = False,
     resolve_fetchables: bool = True,
 ) -> PipelineConfig:
     """Build the run's PipelineConfig; logging is configured inside, once.
 
-    Logs go to worlds/<world>/logs/<process>/<World>-<process>_<timestamp>.log.
+    Logs go to <WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log.
     """
     return init_pipeline_config(
         stage,
         process=process,
-        world=world,
         verbose=verbose,
         resolve_fetchables=resolve_fetchables,
     )
@@ -59,6 +51,6 @@ def start_run(
 
 @app.command("test")
 def test() -> None:
-    """Check that the CLI and logging work. Needs no world or config."""
+    """Check that the CLI and logging work. Needs no config."""
     log.configure("mapcreator", level=log.INFO, include=["__main__"])
     logger.success("Test command executed successfully!")

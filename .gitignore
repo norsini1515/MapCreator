@@ -154,10 +154,6 @@ cython_debug/
 
 #.idea/
 
-# World data: track authored files, ignore what the pipeline regenerates
-worlds/*/inputs/
-worlds/*/generated/
-worlds/*/logs/
 
 # Local tool settings
 .claude/settings.local.json

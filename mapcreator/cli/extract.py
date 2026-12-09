@@ -6,19 +6,17 @@
 - extract-raster: raster generation only; writes class rasters
 
 All four read config/stages/extract_sketch.yml: the source image is its
-`sketch_image` fetchable (newest match under MAPCREATOR_DATA_ROOT), outputs go
-to worlds/<world>/generated/, and every setting comes from the merged config.
+`sketch_image` fetchable (newest match in <WORLD_ROOT>/sources), outputs go
+to <WORLD_ROOT>/generated/, and every setting comes from the merged config.
 
 Example:
-    mapc extract-all --world ettrial
+    mapc extract-all
 """
-
-from typing import Optional
 
 import typer
 
 from mapcreator import log
-from mapcreator.cli.app import app, start_run, inputs_option, WORLD_OPTION, VERBOSE_OPTION
+from mapcreator.cli.app import app, start_run, inputs_option, VERBOSE_OPTION
 from mapcreator.config.models import ExtractConfig, extract_config_from_pipeline
 from mapcreator.environ import PipelineConfig
 from mapcreator.extract.sketch import workflow as tracing_pipeline
@@ -46,13 +44,12 @@ def prepare(p: PipelineConfig) -> ExtractConfig:
 
 @app.command("extract-all")
 def extract_all(
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     dry_run: bool = typer.Option(False, "--dry-run", help="Resolve the run, log it, and exit."),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract everything from the sketch: land mask, vectors and class rasters."""
-    p = start_run(inputs, "extract-all", world=world, verbose=verbose)
+    p = start_run(inputs, "extract-all", verbose=verbose)
     tracing_cfg = prepare(p)
 
     if dry_run:
@@ -68,12 +65,11 @@ def extract_all(
 
 @app.command("extract-image")
 def extract_image(
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Preprocess the sketch into an outline and a filled land mask (PNGs)."""
-    p = start_run(inputs, "extract-image", world=world, verbose=verbose)
+    p = start_run(inputs, "extract-image", verbose=verbose)
     tracing_cfg = prepare(p)
 
     land_mask = tracing_pipeline.extract_image(image=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
@@ -83,13 +79,12 @@ def extract_image(
 
 @app.command("extract-vector")
 def extract_vector(
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     build_labels: bool = typer.Option(False, "--build-labels", help="Also build labeled vectors from the class registry."),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract only vector products (land, waterbody, merged polygons)."""
-    p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
+    p = start_run(inputs, "extract-vector", verbose=verbose)
     tracing_cfg = prepare(p)
     out_dir = tracing_cfg.out_dir
 
@@ -119,12 +114,11 @@ def extract_vector(
 
 @app.command("extract-raster")
 def extract_raster(
-    world: Optional[str] = WORLD_OPTION,
     inputs: str = inputs_option(STAGE),
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract only class rasters (base/terrain/climate) from the sketch."""
-    p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
+    p = start_run(inputs, "extract-raster", verbose=verbose)
     tracing_cfg = prepare(p)
 
     results = tracing_pipeline.extract_rasters(source=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)

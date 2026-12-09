@@ -10,8 +10,9 @@ the files (includes, `${...}` references, typed access) is
 ```
 config/
 ├── models.py              dataclasses for the class system and a sketch run, and their builders
+├── world.yml              the world's settings: name, grid extent, overrides, source file patterns
 ├── shared/                settings every stage can include
-│   ├── directories.yml    the world folder structure
+│   ├── directories.yml    WORLD_ROOT (where the world's data lives) and its folder structure
 │   ├── defaults.yml       project defaults: run/logging, grid, vectorize, sketch
 │   ├── class_registry.yml class IDs, names, colors and parameters per schema
 │   └── class_run_scheme.yml  how contour parity (odd/even) maps to class IDs per schema
@@ -20,8 +21,9 @@ config/
     └── edit.yml           recolor, paint
 ```
 
-A world adds its own settings in `worlds/<world>/config/world.yml`, which every
-stage includes after the shared defaults, so any key there wins.
+The world's settings are in `world.yml`, which every stage includes after the
+shared defaults, so any key there wins. The world's data (source art, edits,
+outputs, logs) lives outside the repo under `WORLD_ROOT`.
 
 ## How a run's settings come together
 
@@ -30,7 +32,7 @@ stages/<stage>.yml
   include: shared/directories.yml   the layout
            shared/defaults.yml      project defaults
            shared/class_*.yml       shared configurations (registry, run scheme)
-           worlds/<world>/config/world.yml   world overrides
+           world.yml                world settings and overrides
   + the stage's own files (fetchables, deliverables)
 ```
 

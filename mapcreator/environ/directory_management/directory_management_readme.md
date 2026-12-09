@@ -10,8 +10,8 @@ A world's directory layout. Split in two on purpose:
 
 ```python
 dirs = p.dirs                               # built for you by init_pipeline_config()
-dirs.world.generated                        # Path: <repo>/worlds/<world>/generated
-dirs.world.logdir                           # Path: <repo>/worlds/<world>/logs/<process>
+dirs.world.generated                        # Path: <WORLD_ROOT>/generated
+dirs.world.logdir                           # Path: <WORLD_ROOT>/logs/<process>
 dirs.resolve("${dirs.world.edits}/cliffs.geojson")
 dirs.build_directories(dry_run=True)        # report what would be made
 ```
@@ -19,13 +19,15 @@ dirs.build_directories(dry_run=True)        # report what would be made
 ## The layout file
 
 The layout is YAML, in the `dirs` section, declared in
-`mapcreator/config/shared/directories.yml`:
+`mapcreator/config/shared/directories.yml` along with `WORLD_ROOT`:
 
 ```yaml
+WORLD_ROOT: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"
+
 dirs:
   world:
-    - {name: root,      dir: "${env.REPO_ROOT}/worlds/${env.WORLD}"}
-    - {name: config,    parent: root, dir: config}
+    - {name: root,      dir: "${WORLD_ROOT}"}
+    - {name: sources,   parent: root, dir: sources}
     - {name: edits,     parent: root, dir: edits}
     - {name: generated, parent: root, dir: generated}
     - {name: logs,      parent: root, dir: logs}
@@ -41,8 +43,8 @@ dirs:
   folder without copying the rest.
 * Allowed keys are `name`, `dir` and `parent`; anything else is an error.
 
-Source art is deliberately not in the layout: it lives under
-`MAPCREATOR_DATA_ROOT` and is reached through fetchables.
+Source art sits in `sources/`; a stage finds its files there through
+fetchables (`location: "${dirs.world.sources}"`).
 
 ## Building it on disk
 
@@ -53,7 +55,7 @@ dirs.build_directories(dry_run=True)    # report, change nothing
 
 * **Idempotent.** A new world and an existing one go through the same steps;
   a re-run returns an empty list.
-* **Parents first.** A root also gets any missing folders above it (`worlds/`).
+* **Parents first.** A root also gets any missing folders above it.
 * **Collects failures.** A path that exists but is not a folder, or one that
   can't be created, is collected; its children are skipped, the rest are built,
   and every failure is raised together as `DirectoryBuildError`.
@@ -64,5 +66,5 @@ dirs.build_directories(dry_run=True)    # report, change nothing
   test, a dry run) because it only computes paths.
 * **The layout is declared, not coded.** Folder names live in YAML, so the
   code and the disk can't drift apart.
-* **One layout, every world.** Paths are built from `${env.WORLD}`, so every
-  world gets the identical tree.
+* **One layout, every world.** Every path is built from `WORLD_ROOT`, so
+  pointing it at another world's folder gives the identical tree.
