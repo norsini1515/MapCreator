@@ -562,13 +562,118 @@ class TestInclude:
         with pytest.raises(KeyError, match="DATA_ROOT"):
             ConfigParser(env={}).parse(child)
 
-    def test_config_reference_in_include_path_raises(self, tmp_path: Path) -> None:
+    def test_own_value_in_include_path(self, tmp_path: Path) -> None:
+        (tmp_path / "pal").mkdir()
+        write_yaml(tmp_path / "pal", "palettes.yml", "COLOR: navy\n")
         child = write_yaml(
             tmp_path, "child.yml",
-            "include: ${p.ROOT}/palettes.yml\np:\n  ROOT: /somewhere\n",
+            f"include: ${{p.ROOT}}/palettes.yml\np:\n  ROOT: {(tmp_path / 'pal').as_posix()}\n",
         )
-        with pytest.raises(ValueError, match="can only use"):
-            ConfigParser().parse(child)
+        assert ConfigParser().parse(child).get_str("COLOR") == "navy"
+
+
+class TestIncludeByConfigValue:
+    """Include paths that follow config values (e.g. a world's own folder) and globs."""
+
+    def world(self, tmp_path: Path, **files: str) -> Path:
+        root = tmp_path / "Ettrial"
+        (root / "config").mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            write_yaml(root / "config", f"{name}.yml", text)
+        return root
+
+    def test_value_from_an_earlier_include(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="world:\n  NAME: Ettrial\n")
+        write_yaml(tmp_path, "world_root.yml", f"WORLD_ROOT: {root.as_posix()}\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include:\n  - ./world_root.yml\n  - ${WORLD_ROOT}/config/*.yml\n"
+        ))
+        assert ConfigParser().parse(stage).get_str("world.NAME") == "Ettrial"
+
+    def test_glob_merges_in_name_order_and_world_wins_over_defaults(self, tmp_path: Path) -> None:
+        root = self.world(
+            tmp_path,
+            a_world="grid:\n  XMAX: 3800\n",
+            b_tuning="grid:\n  XMAX: 4000\nvectorize:\n  MIN_AREA: 4.0\n",
+        )
+        (tmp_path / "defaults").mkdir()
+        write_yaml(tmp_path / "defaults", "tuning.yml", "grid:\n  XMAX: 1000\n  YMAX: 1000\nvectorize:\n  MIN_AREA: 2\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include:\n  - ./defaults/*.yml\n  - ${WORLD_ROOT}/config/*.yml\n"
+            f"WORLD_ROOT: {root.as_posix()}\n"
+        ))
+        cfg = ConfigParser().parse(stage)
+        assert cfg.get_int("grid.XMAX") == 4000          # b_tuning after a_world
+        assert cfg.get_int("grid.YMAX") == 1000          # default kept
+        assert cfg.get_float("vectorize.MIN_AREA") == 4.0
+
+    def test_glob_with_no_matches_is_fine(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path)                      # empty config/ folder
+        stage = write_yaml(tmp_path, "stage.yml", (
+            f"include: ${{WORLD_ROOT}}/config/*.yml\nWORLD_ROOT: {root.as_posix()}\nA: 1\n"
+        ))
+        assert ConfigParser().parse(stage).get_int("A") == 1
+
+    def test_outer_file_value_reaches_nested_include(self, tmp_path: Path) -> None:
+        """A local file that includes the stage can point WORLD_ROOT elsewhere."""
+        repo_world = self.world(tmp_path / "repo_default", world="world:\n  NAME: Default\n")
+        local_world = self.world(tmp_path / "local", world="world:\n  NAME: Local\n")
+        write_yaml(tmp_path, "world_root.yml", f"WORLD_ROOT: {repo_world.as_posix()}\n")
+        write_yaml(tmp_path, "stage.yml", (
+            "include:\n  - ./world_root.yml\n  - ${WORLD_ROOT}/config/*.yml\n"
+        ))
+        local = write_yaml(tmp_path, "local.yml", (
+            f"include: ./stage.yml\nWORLD_ROOT: {local_world.as_posix()}\n"
+        ))
+        cfg = ConfigParser().parse(local)
+        assert cfg.get_str("world.NAME") == "Local"
+        assert cfg.get_str("WORLD_ROOT") == local_world.as_posix()
+
+    def test_value_that_refers_to_another_value(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="world:\n  NAME: Ettrial\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include: ${WORLD_ROOT}/config/world.yml\n"
+            f"BASE: {tmp_path.as_posix()}\nWORLD_ROOT: ${{BASE}}/Ettrial\n"
+        ))
+        assert ConfigParser().parse(stage).get_str("world.NAME") == "Ettrial"
+
+    def test_later_include_value_is_not_visible_to_earlier_entry(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="A: 1\n")
+        write_yaml(tmp_path, "world_root.yml", f"WORLD_ROOT: {root.as_posix()}\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include:\n  - ${WORLD_ROOT}/config/*.yml\n  - ./world_root.yml\n"
+        ))
+        with pytest.raises(KeyError, match="WORLD_ROOT"):
+            ConfigParser().parse(stage)
+
+    def test_unknown_value_in_include_path_raises(self, tmp_path: Path) -> None:
+        stage = write_yaml(tmp_path, "stage.yml", "include: ${NOPE}/x.yml\nA: 1\n")
+        with pytest.raises(KeyError, match="NOPE"):
+            ConfigParser().parse(stage)
+
+    def test_dirs_reference_in_include_path_raises(self, tmp_path: Path) -> None:
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include: ${dirs.world.root}/x.yml\n"
+            f"dirs:\n  world:\n    - {{name: root, dir: {tmp_path.as_posix()}}}\n"
+        ))
+        with pytest.raises(KeyError, match="Directory references"):
+            ConfigParser().parse(stage)
+
+    def test_missing_plain_path_still_raises(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path)
+        stage = write_yaml(tmp_path, "stage.yml", (
+            f"include: ${{WORLD_ROOT}}/config/world.yml\nWORLD_ROOT: {root.as_posix()}\n"
+        ))
+        with pytest.raises(FileNotFoundError, match="not found"):
+            ConfigParser().parse(stage)
+
+    def test_same_file_through_glob_and_path_is_listed_once_per_entry(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="world:\n  NAME: Ettrial\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            "include:\n  - ${WORLD_ROOT}/config/*.yml\n  - ${WORLD_ROOT}/config/world.yml\n"
+            f"WORLD_ROOT: {root.as_posix()}\n"
+        ))
+        assert ConfigParser().parse(stage).get_str("world.NAME") == "Ettrial"
 
     def test_missing_file_after_env_fill_names_both_paths(self, tmp_path: Path) -> None:
         child = write_yaml(tmp_path, "child.yml", "include: ${env.DATA_ROOT}/palettes.yml\nA: 1\n")

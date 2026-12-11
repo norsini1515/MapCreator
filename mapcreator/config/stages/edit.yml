@@ -1,10 +1,10 @@
 # edit.yml
 # Inputs for the commands that change existing class rasters: recolor, paint.
 # They take their raster and polygon paths as arguments; this gives them the
-# world, its layout, the class registry and a run log.
+# world's settings, its layout, the class registry and a run log.
 
 include:
-  - ../shared/directories.yml
-  - ../shared/defaults.yml
-  - ../shared/class_registry.yml
-  - ../world.yml
+  - ../global/*.yml
+  - ../defaults/*.yml
+  - ../world_root.yml
+  - ${WORLD_ROOT}/config/*.yml

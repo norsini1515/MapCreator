@@ -1,0 +1,16 @@
+# world.yml (defaults)
+# What describes a world. Each world sets its own in <WORLD_ROOT>/config/world.yml;
+# anything it leaves out falls back to these.
+
+world:
+  NAME: world                         # display name, used in logs and log file names
+
+grid:                                 # the world grid every layer lives on
+  CRS: "EPSG:3857"                    # a planar stand-in; worlds have no real projection
+  XMIN: 0
+  YMIN: 0
+  XMAX: 1000
+  YMAX: 1000
+
+sources:                              # file patterns in <WORLD_ROOT>/sources; newest match wins
+  SKETCH_GLOB: "sketch_*.png"

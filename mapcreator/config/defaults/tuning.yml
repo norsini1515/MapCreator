@@ -1,0 +1,11 @@
+# tuning.yml (defaults)
+# Tuning parameters for the stages. A world overrides only what it changes in
+# <WORLD_ROOT>/config/tuning.yml.
+
+vectorize:
+  MIN_AREA: 2                         # drop polygons smaller than this (pre-affine, px^2)
+  MIN_POINTS: 3                       # drop rings with fewer vertices
+
+sketch:
+  COMPUTE_EXTENT_POLYGONS: true       # build the ocean polygon (extent minus land)
+  ADD_PARITY: true                    # tag polygons even/odd; false gives one classification

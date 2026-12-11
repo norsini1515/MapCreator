@@ -62,24 +62,24 @@ Only two values come from the run itself, as `${env.*}`:
 | `RUN_TIMESTAMP` | when the run started, `%Y%m%d_%H%M%S` |
 
 Everything else is config. The world is its folder: `WORLD_ROOT` in
-`config/shared/directories.yml`, with the world's settings in
-`config/world.yml`. To run on another machine or world, change `WORLD_ROOT`
-(or override it from a local inputs file that includes the stage).
+`config/world_root.yml`. The world's own settings live in
+`<WORLD_ROOT>/config/*.yml`, over the repo's `config/defaults/`. To run on
+another machine or world, change `WORLD_ROOT`, or override it from a local
+inputs file that includes the stage.
 
 ## Inputs files
 
 Each stage has one inputs file under `mapcreator/config/stages/`. It includes
-the shared files and the world's file, and adds only what the stage owns (its
-files):
+the global definitions, the defaults, which world, and that world's own
+settings, then adds only what the stage owns (its files):
 
 ```yaml
 # stages/extract_sketch.yml
 include:
-  - ../shared/directories.yml
-  - ../shared/defaults.yml
-  - ../shared/class_registry.yml
-  - ../shared/class_run_scheme.yml
-  - ../world.yml
+  - ../global/*.yml                   # definitions every world uses
+  - ../defaults/*.yml                 # fallbacks a world can override
+  - ../world_root.yml                 # WORLD_ROOT
+  - ${WORLD_ROOT}/config/*.yml        # the world's own settings (none is fine)
 
 fetchables:
   - name: sketch_image
@@ -87,23 +87,30 @@ fetchables:
     location: "${dirs.world.sources}"
 ```
 
-Shared configurations, like the class registry, are just files a stage
-includes. Every world uses the same ones unless its `world.yml` overrides a key.
-
-### Include merging
+### Include paths
 
 `include:` takes one path or a list. A relative path is taken from the
-including file's folder; an absolute path is used as is. An include path can
-use `${env.*}` references, filled in before the file is read; other `${...}`
-references are refused there, because config values are not merged yet.
+including file's folder; an absolute path is used as is.
 
-That makes a local override file easy: include a stage and change a value.
+* **References.** An include path can use `${env.*}`, and config values that
+  are known when it is read: values from files earlier in the same include
+  list, from the including file itself, and from every file that includes it.
+  Those outer files win, as in the merge, so a local file can change
+  `WORLD_ROOT` and the stage's `${WORLD_ROOT}/config/*.yml` follows. A value
+  that isn't known yet fails and names itself; `${dirs.*}` is not available.
+* **Globs.** A path with `*`, `?` or `[` includes every matching file, in name
+  order, and matching nothing is fine. A plain path must exist.
+
+A local override file, for another machine or a one-off run:
 
 ```yaml
 include: <repo>/mapcreator/config/stages/extract_sketch.yml
 WORLD_ROOT: "D:/map_data/Ettrial"
-``` The
-merge is a deep merge of mappings, and the including file wins:
+```
+
+### Include merging
+
+The merge is a deep merge of mappings, and the including file wins:
 
 * With a list of includes, later files override earlier ones, and the including
   file overrides them all.

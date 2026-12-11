@@ -16,9 +16,11 @@ already says what each pixel is, so extraction is a set of color rules.
 
 ## What to know before jumping in
 
-- Extraction should produce two things: the extracted layers and empty edit
-  layers on the same world grid, ready to draw into.
+- Extraction is meant to produce two things: the extracted layers and empty
+  edit layers on the same world grid, ready to draw into.
 - Extraction runs once per new image; later stages read its cached output plus
   the edit layers, so an edit does not require re-extracting.
 - Both inputs end in the same place: masks and class layers on the world grid
   (see `geo/`), so later stages don't care which one produced them.
+
+Open work: [TODOS.md, extract](../../TODOS.md#extract).

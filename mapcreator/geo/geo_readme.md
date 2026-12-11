@@ -23,6 +23,7 @@ image size.
 
 - Class rasters are integer IDs with an embedded colormap from the class
   registry, so they open colored in QGIS.
-- `rasters._hex_to_rgb` is used by `edits/reclass.py`; it should be public.
-- Ettrial's `world.yml` uses an extent of 0 to 3800; the default CRS is
+- Ettrial's own `world.yml` uses an extent of 0 to 3800; the default CRS is
   EPSG:3857 as a stand-in planar CRS, since the world has no real projection.
+
+Open work: [TODOS.md, geo](../../TODOS.md#geo).

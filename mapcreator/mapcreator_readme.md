@@ -20,11 +20,12 @@ The package is laid out by pipeline stage, so folders follow the data:
   resolves the stage's YAML, builds the world's
   folders, configures logging once, and finds the input files.
 - **Settings live in YAML.** Shared defaults and configurations in
-  `config/shared/`, the world's settings in `config/world.yml`, one inputs file
-  per stage in `config/stages/`. Code reads them through the
+  definitions in `config/global/`, defaults in `config/defaults/`, the world's
+  own settings in `<WORLD_ROOT>/config/`, one inputs file per stage in
+  `config/stages/`. Code reads them through the
   run's `InputConfig` (`p.cfg.get_float("vectorize.MIN_AREA")`), never raw dicts.
 - **World data lives outside the repo**, under `WORLD_ROOT`
-  (`config/shared/directories.yml`).
+  (`config/world_root.yml`).
 - **Paths come from the layout** (`p.dirs.world.generated`) and source files from
   fetchables (`p.transfers.fetchables.sketch_image.path`). Nothing hard-codes a
   machine path.
@@ -35,10 +36,6 @@ The package is laid out by pipeline stage, so folders follow the data:
 - **Style.** Type hints everywhere. Prefer public helper functions over
   private `_name` ones, since helpers get reused across stages.
 
-## Known rough edges
+## Open work
 
-- Several modules import each other's private helpers (`geo.rasters._hex_to_rgb`
-  in `edits/`, `vectorize.contours._cnt_coords` in `polygonize`). These should
-  become public.
-- The sketch workflow names its own output files; they should become
-  deliverables in the stage file.
+Tracked in the root [TODOS.md](../TODOS.md), by subpackage.

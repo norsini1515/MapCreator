@@ -1,18 +1,15 @@
 # directories.yml
-# Where the world lives and how its folder is laid out.
+# The world folder structure under WORLD_ROOT (set in config/world_root.yml).
 #
-# WORLD_ROOT is the world: everything for it (source art, edits, outputs,
-# logs) lives under this folder, outside the repo. To work on another world,
-# point WORLD_ROOT at its folder. This is the one line that differs between
-# machines when the folder sits somewhere else.
-
-WORLD_ROOT: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"
-
 # Each entry: name (becomes dirs.<section>.<name>), dir, and an optional parent
 # in the same section. No parent means a root: dir is an absolute path.
+# A world can add entries, or replace one by repeating its name, from its own
+# config folder.
+
 dirs:
   world:
     - {name: root,      dir: "${WORLD_ROOT}"}
+    - {name: config,    parent: root, dir: config}      # the world's settings
     - {name: sources,   parent: root, dir: sources}     # source art: Wonderdraft exports, drawings
     - {name: edits,     parent: root, dir: edits}       # edit layers
     - {name: generated, parent: root, dir: generated}   # pipeline output

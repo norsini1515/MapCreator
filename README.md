@@ -45,19 +45,23 @@ pytest
 ```
 
 World data lives outside the repo, in one folder per world. Set its path once,
-as `WORLD_ROOT` in `mapcreator/config/shared/directories.yml`. Under it:
+as `WORLD_ROOT` in `mapcreator/config/world_root.yml`. Under it:
 
 ```
 <WORLD_ROOT>/
+  config/      the world's own settings (world.yml, tuning.yml, ...)
   sources/     source art (Ettrial's sketch: baseland_*.jpg, newest by date wins)
   edits/       edit layers
   generated/   pipeline output
   logs/        run logs, one folder per command, one file per run
 ```
 
-Settings are YAML: shared defaults in `mapcreator/config/shared/`, the world's
-settings in `mapcreator/config/world.yml`, and one inputs file per command
-group in `mapcreator/config/stages/`. See `mapcreator/environ/environ_readme.md`.
+Settings are YAML: definitions every world uses in `mapcreator/config/global/`,
+defaults in `mapcreator/config/defaults/`, the world's own settings in
+`<WORLD_ROOT>/config/`, and one inputs file per command group in
+`mapcreator/config/stages/`. See `mapcreator/config/config_readme.md`.
+
+Open work is tracked in `TODOS.md`.
 
 ## Status
 

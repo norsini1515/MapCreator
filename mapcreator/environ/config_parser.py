@@ -1,9 +1,18 @@
 """
 Parse a MapCreator inputs YAML into an InputConfig. Reads a single YAML path,
-resolves an optional `include` (a file or a list of files, each relative to the
-including file or absolute, and able to use ${env.*} references), deep-merges
-them (later entries and the including file win), interpolates ${...}
-placeholders to a fixed point, and returns an InputConfig.
+resolves an optional `include` (a file, a glob, or a list of them, each
+relative to the including file or absolute), deep-merges them (later entries
+and the including file win), interpolates ${...} placeholders to a fixed
+point, and returns an InputConfig.
+
+An include path can use ${env.*} references and config values known when it
+is read: values from files earlier in the same include list, from the
+including file itself, and from every file that includes it (those win, as in
+the merge). That is how a stage reaches a world's own settings:
+
+    include:
+      - ../world_root.yml                  # sets WORLD_ROOT
+      - ${WORLD_ROOT}/config/*.yml         # the world's files; none is fine
 
 Interpolation handles three kinds of reference:
   - ${env.KEY}  -> the run values: PROCESS, RUN_TIMESTAMP (strict: missing -> error)
@@ -23,6 +32,7 @@ mapcreator.environ.config_parser
 
 from __future__ import annotations
 
+import glob
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -100,7 +110,7 @@ class ConfigParser:
         logger.section(f"Resolving config from YAML: {yaml_path}")
 
         raw = self._load_raw_yaml(yaml_path)
-        merged = self._resolve_include(yaml_path, raw, ancestors=(yaml_path,))
+        merged = self._resolve_include(yaml_path, raw, ancestors=(yaml_path,), below={}, above={})
         resolved = self._interpolate(merged)
 
         if logger.isEnabledFor(log.DEBUG):
@@ -185,63 +195,107 @@ class ConfigParser:
         yaml_path: Path,
         raw: dict[str, Any],
         ancestors: tuple[Path, ...],
+        below: dict[str, Any],
+        above: dict[str, Any],
     ) -> dict[str, Any]:
         """
         Merge this file over the file(s) it includes. `include:` is one path or
-        a list of paths. A relative path is taken from this file's folder; an
-        absolute path (e.g. a world's file under the repo) is used as is. A
-        path may use `${env.*}` references (see _include_path). Either
-        way it must exist. With a list, later entries
-        override earlier ones, and this file overrides them all. `ancestors` is
-        the chain of files that led here: a file reached twice by different
-        routes is fine, one that includes itself is circular.
+        glob, or a list of them. A relative path is taken from this file's
+        folder; an absolute path is used as is. With a list, later entries
+        override earlier ones, and this file overrides them all.
+
+        `ancestors` is the chain of files that led here: a file reached twice
+        by different routes is fine, one that includes itself is circular.
+
+        `below` and `above` are what include paths may refer to besides this
+        file's own values: `below` is what was merged before this file was
+        reached (it loses to this file), `above` is the values of the files
+        that include this one (they win over it). See include_paths().
         """
         for old, new in kw.DEPRECATED.items():
             if old in raw:
                 fail(logger, f"'{old}:' in '{yaml_path.name}' was removed; use '{new}:' instead.")
 
+        own = {k: v for k, v in raw.items() if k != kw.INCLUDE}
         merged: dict[str, Any] = {}
         for include in self._include_list(yaml_path, raw.get(kw.INCLUDE)):
-            base_path = self._include_path(yaml_path, include)
-            if not base_path.exists():
-                msg = (
-                    f"'include: {include}' referenced in '{yaml_path.name}' "
-                    f"not found at '{base_path}'"
+            context = self.merge_context(below, merged, own, above)
+            for base_path in self.include_paths(yaml_path, include, context):
+                if base_path in ancestors:
+                    chain = " -> ".join(p.name for p in ancestors) + f" -> {base_path.name}"
+                    fail(logger, f"Circular include detected: {chain}", ValueError)
+
+                logger.info(f"Resolving include: '{yaml_path.name}' includes '{base_path}'")
+                base_raw = self._resolve_include(
+                    base_path,
+                    self._load_raw_yaml(base_path),
+                    (*ancestors, base_path),
+                    below=self.merge_context(below, merged),
+                    above=self.merge_context(own, above),
                 )
-                fail(logger, msg, FileNotFoundError)
-            if base_path in ancestors:
-                chain = " -> ".join(p.name for p in ancestors) + f" -> {base_path.name}"
-                msg = f"Circular include detected: {chain}"
-                fail(logger, msg, ValueError)
+                merged = self._deep_merge(merged, base_raw, _source=base_path.name)
 
-            logger.info(f"Resolving include: '{yaml_path.name}' includes '{base_path.name}'")
-            base_raw = self._resolve_include(
-                base_path, self._load_raw_yaml(base_path), (*ancestors, base_path)
-            )
-            merged = self._deep_merge(merged, base_raw, _source=base_path.name)
+        return self._deep_merge(merged, own, _source=yaml_path.name)
 
-        child_raw = {k: v for k, v in raw.items() if k != kw.INCLUDE}
-        return self._deep_merge(merged, child_raw, _source=yaml_path.name)
+    def merge_context(self, *layers: dict[str, Any]) -> dict[str, Any]:
+        """Deep-merge `layers`, later ones winning: the values an include path can see."""
+        out: dict[str, Any] = {}
+        for layer in layers:
+            if layer:
+                out = self._deep_merge(out, layer, _source="include context")
+        return out
 
-    def _include_path(self, yaml_path: Path, include: str) -> Path:
+    def include_paths(self, yaml_path: Path, include: str, context: dict[str, Any]) -> list[Path]:
         """
-        The file an `include:` entry names. `${env.*}` references are filled in
-        first (the run values are known before any file is read), so a
-        path can follow the run, e.g. `./${env.PROCESS}_overrides.yml`.
-        Other `${...}` references are refused: config values are not merged
-        yet when includes are read. Path joining then keeps an absolute path
-        as is and takes a relative one from this file's folder.
+        The file(s) an `include:` entry names.
+
+        References are filled in first: `${env.*}` from the run values, then
+        `${KEY}` / `${section.KEY}` from `context` (values merged so far, see
+        _resolve_include). A reference that can't be filled yet fails and names
+        itself. Path joining then keeps an absolute path as is and takes a
+        relative one from this file's folder.
+
+        A path with a glob character (* ? [) may match any number of files,
+        none included; they are returned in name order. A plain path must exist.
         """
         filled = self._interp_env(include)
+        if _ANY_REF.search(filled):
+            scope = self._flatten_scope(self.interpolate_lenient(context))
+            filled = self._interp_cfg(filled, scope)
         leftover = _ANY_REF.findall(filled)
         if leftover:
             msg = (
-                f"'{kw.INCLUDE}: {include}' in '{yaml_path.name}' uses {leftover}. "
-                f"An include path can only use ${{{kw.ENV_NAMESPACE}.*}} references: "
-                f"config values are not merged yet when includes are read."
+                f"'{kw.INCLUDE}: {include}' in '{yaml_path.name}' uses {leftover}, which "
+                f"is not set by any file read before this include (earlier entries in the "
+                f"list, '{yaml_path.name}' itself, or the files that include it). "
+                f"Directory references (${{dirs.*}}) are not available in include paths."
             )
-            fail(logger, msg, ValueError)
-        return (yaml_path.parent / filled).resolve()
+            fail(logger, msg, KeyError)
+
+        path = yaml_path.parent / filled
+        if any(ch in filled for ch in "*?["):
+            matches = sorted(Path(m).resolve() for m in glob.glob(str(path)) if Path(m).is_file())
+            logger.info(f"Include glob '{filled}' matched {len(matches)} file(s)")
+            return matches
+
+        resolved = path.resolve()
+        if not resolved.exists():
+            msg = (
+                f"'include: {include}' referenced in '{yaml_path.name}' "
+                f"not found at '{resolved}'"
+            )
+            fail(logger, msg, FileNotFoundError)
+        return [resolved]
+
+    def interpolate_lenient(self, cfg: dict[str, Any]) -> dict[str, Any]:
+        """Interpolate `cfg` as far as it goes, leaving unresolved references in place."""
+        current = cfg
+        for _ in range(_MAX_INTERP_PASSES):
+            nxt = self._interp_value(current, self._flatten_scope(current))
+            if nxt == current:
+                return nxt
+            current = nxt
+        return current
 
     @staticmethod
     def _include_list(yaml_path: Path, value: Any) -> list[str]:

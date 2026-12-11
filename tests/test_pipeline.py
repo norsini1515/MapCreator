@@ -1,6 +1,7 @@
 """
-End-to-end: init_pipeline_config() with the repo's own stage and shared config
-files, and WORLD_ROOT pointed at a temporary folder. Writes only under tmp_path.
+End-to-end: init_pipeline_config() with the repo's own stage, global and
+default config files, and WORLD_ROOT pointed at a temporary world folder that
+has its own config/. Writes only under tmp_path.
 
 tests/test_pipeline.py
 """
@@ -17,15 +18,27 @@ from mapcreator.environ import build_run_values, init_pipeline_config, stage_pat
 STAGES = Path(__file__).resolve().parents[1] / "mapcreator" / "config" / "stages"
 
 
-@pytest.fixture
-def run_setup(tmp_path, yaml_writer):
-    """A world root with two sketches, and a stage file that includes the real
-    extract_sketch.yml and points WORLD_ROOT at it."""
-    root = tmp_path / "Testworld"
+def make_world(root: Path, *, settings: bool = True) -> None:
+    """A world folder with two sketches and, optionally, its own settings."""
     (root / "sources").mkdir(parents=True)
     (root / "sources" / "baseland_12182025_1.jpg").write_bytes(b"")
     (root / "sources" / "baseland_10282025.jpg").write_bytes(b"")
+    if settings:
+        (root / "config").mkdir()
+        (root / "config" / "world.yml").write_text(
+            "world:\n  NAME: Testworld\n"
+            "grid:\n  XMAX: 3800\n  YMAX: 3800\n"
+            "sources:\n  SKETCH_GLOB: 'baseland_*.jpg'\n"
+        )
+        (root / "config" / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0\n")
 
+
+@pytest.fixture
+def run_setup(tmp_path, yaml_writer):
+    """A world folder, and a local stage file that includes the real
+    extract_sketch.yml and points WORLD_ROOT at it (the per-machine override)."""
+    root = tmp_path / "Testworld"
+    make_world(root)
     stage = yaml_writer(tmp_path, "stage.yml", (
         f"include: {(STAGES / 'extract_sketch.yml').as_posix()}\n"
         f"WORLD_ROOT: '{root.as_posix()}'\n"
@@ -38,14 +51,33 @@ def test_build_end_to_end(run_setup):
     root, stage = run_setup
     p = init_pipeline_config(stage, process="extract-all")
 
-    assert p.world == "Ettrial" and p.process == "extract-all"     # world.NAME from config/world.yml
+    assert p.world == "Testworld" and p.process == "extract-all"   # from <root>/config/world.yml
     assert p.dirs.world.root == root
     assert p.dirs.world.generated == root / "generated" and p.dirs.world.generated.is_dir()
     assert p.transfers.fetchables.sketch_image.path == root / "sources" / "baseland_12182025_1.jpg"
-    assert p.cfg.get_float("vectorize.MIN_AREA") == 4.0              # world override of the default
+    assert p.cfg.get_float("vectorize.MIN_AREA") == 4.0             # world tuning beats the default
+    assert p.cfg.get_int("vectorize.MIN_POINTS") == 3               # default kept
+    assert p.cfg.get_int("grid.XMAX") == 3800 and p.cfg.get_str("grid.CRS") == "EPSG:3857"
     assert p.log_path.parent == root / "logs" / "extract-all"
-    assert p.log_path.name.startswith("Ettrial-extract-all_")
+    assert p.log_path.name.startswith("Testworld-extract-all_")
     assert "Run initialized" in p.log_path.read_text()
+
+
+def test_world_without_settings_uses_defaults(tmp_path, yaml_writer):
+    root = tmp_path / "Bare"
+    make_world(root, settings=False)
+    (root / "sources" / "sketch_20261211.png").write_bytes(b"")
+    stage = yaml_writer(tmp_path, "stage.yml", (
+        f"include: {(STAGES / 'extract_sketch.yml').as_posix()}\n"
+        f"WORLD_ROOT: '{root.as_posix()}'\n"
+    ))
+    try:
+        p = init_pipeline_config(stage, process="extract-all")
+        assert p.world == "world" and p.cfg.get_int("grid.XMAX") == 1000
+        assert p.transfers.fetchables.sketch_image.path.name == "sketch_20261211.png"
+        assert (root / "config").is_dir()                           # the layout creates it
+    finally:
+        logging.getLogger("mapcreator").handlers.clear()
 
 
 def test_extract_config_from_pipeline(run_setup):

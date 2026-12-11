@@ -1,0 +1,8 @@
+# run.yml
+# How every run logs. A world can override these from its own config folder.
+
+run:
+  VERBOSE: false                      # DEBUG logging (also: --verbose)
+  LOG_DIR: "${dirs.world.logdir}"
+  LOG_FILE: "${world.NAME}-${env.PROCESS}_${env.RUN_TIMESTAMP}"
+  LOG_FILE_FORMAT: flat               # flat | json

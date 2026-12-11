@@ -26,7 +26,7 @@ generated + edits:
 
 ## What to know before jumping in
 
-- `paint` and `recolor` change the raster in place (or write `_edited.tif`).
-  That is the opposite of the edit-layer model, so expect them to be rebuilt
-  on top of it.
-- `reclass.py` imports `geo.rasters._hex_to_rgb`; it should be public.
+- `paint` and `recolor` change the raster in place (or write `_edited.tif`),
+  the opposite of the edit-layer model.
+
+Open work: [TODOS.md, edits](../../TODOS.md#edits).

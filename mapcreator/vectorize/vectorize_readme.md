@@ -22,6 +22,7 @@ immediate opposite-parity children as holes. Invalid geometry is repaired with
 - Thresholds come from the run's config (`vectorize.MIN_AREA`,
   `vectorize.MIN_POINTS`); the module constants `MIN_AREA` and `MIN_POINTS` are
   only fallbacks for calls outside a run.
-- `polygonize.py` imports `contours._cnt_coords`; it should be public.
 - This is useful beyond sketches: any mask from `extract/color/` can come
   through here when a stage needs vectors.
+
+Open work: [TODOS.md, vectorize](../../TODOS.md#vectorize).

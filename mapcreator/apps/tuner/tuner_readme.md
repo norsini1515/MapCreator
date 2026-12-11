@@ -17,3 +17,5 @@ A parameter tuner for extraction. Nothing is implemented yet.
 - Streamlit, not Qt: a sidebar plus image panels is a few hundred lines with no
   custom canvas, undo stack or layer list.
 - It stays a tuner. If it starts editing layers, that belongs in QGIS.
+
+Open work: [TODOS.md, apps](../../../TODOS.md#apps).

@@ -26,3 +26,5 @@ preview.
   re-run only what follows.
 - Watch for over-carving: in the prototype the main river cut more than 800 m
   through a range. A no-carve edit layer is the planned control.
+
+Open work: [TODOS.md, terrain](../../TODOS.md#terrain).

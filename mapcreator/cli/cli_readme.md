@@ -15,8 +15,9 @@ The entry point in `pyproject.toml` is `mapcreator.cli.__main__:main`.
 
 ## Before running
 
-Set `WORLD_ROOT` in `mapcreator/config/shared/directories.yml` to the world's
-folder on this machine, and put the source art in `<WORLD_ROOT>/sources/`.
+Set `WORLD_ROOT` in `mapcreator/config/world_root.yml` to the world's folder on
+this machine. Put the source art in `<WORLD_ROOT>/sources/` and the world's
+settings in `<WORLD_ROOT>/config/` (see `config/config_readme.md`).
 
 Every working command takes `--inputs/-i` (a stage name or a path to an inputs
 YAML) and `--verbose/-v`. A small local inputs file can override anything,
@@ -42,7 +43,7 @@ WORLD_ROOT: "D:/map_data/Ettrial"
 logger once:
 
 - file: `<WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log`
-  (`run.LOG_DIR` and `run.LOG_FILE` in `config/shared/defaults.yml`)
+  (`run.LOG_DIR` and `run.LOG_FILE` in `config/defaults/run.yml`)
 - level: DEBUG with `--verbose` or `run.VERBOSE: true`, else INFO
 - `include=["__main__"]` so messages land under `python -m` too
 

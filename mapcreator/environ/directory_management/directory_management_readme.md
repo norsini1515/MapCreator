@@ -18,15 +18,15 @@ dirs.build_directories(dry_run=True)        # report what would be made
 
 ## The layout file
 
-The layout is YAML, in the `dirs` section, declared in
-`mapcreator/config/shared/directories.yml` along with `WORLD_ROOT`:
+The layout is YAML, in the `dirs` section of
+`mapcreator/config/defaults/directories.yml`. `WORLD_ROOT` comes from
+`config/world_root.yml`:
 
 ```yaml
-WORLD_ROOT: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"
-
 dirs:
   world:
     - {name: root,      dir: "${WORLD_ROOT}"}
+    - {name: config,    parent: root, dir: config}
     - {name: sources,   parent: root, dir: sources}
     - {name: edits,     parent: root, dir: edits}
     - {name: generated, parent: root, dir: generated}
