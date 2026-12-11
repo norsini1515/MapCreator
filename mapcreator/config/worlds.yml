@@ -1,0 +1,16 @@
+# worlds.yml
+# The worlds this checkout knows, like save files. Edit paths by hand when
+# working on another machine.
+#
+#   MAP_DATA : where `mapc initialize <name>` creates new worlds (<MAP_DATA>/<name>)
+#   CURRENT  : the world commands use when none is named; set with `mapc use <name>`
+#   worlds   : name -> folder; absolute, or relative to MAP_DATA
+#
+# A command's world: --world, then the MAPC_WORLD environment variable, then
+# CURRENT. Names match without regard to case.
+
+MAP_DATA: "C:/Users/nicho/Documents/World Building/map_data"
+CURRENT: Ettrial
+
+worlds:
+  Ettrial: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"

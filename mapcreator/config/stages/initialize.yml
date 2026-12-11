@@ -1,0 +1,6 @@
+# initialize.yml
+# Inputs for `mapc initialize`: the world's own settings and nothing else. The
+# run creates the world's folder layout and logs to <world>/logs/initialize/.
+
+include:
+  - ${WORLD_ROOT}/config/*.yml

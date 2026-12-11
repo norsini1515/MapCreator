@@ -1,5 +1,6 @@
 # class_registry.yml
-# defines the classes for different map types
+# The classes for each map type (schema): id -> name, color, and optional
+# parameters. The code looks some classes up by role; keep those roles.
 
 classes:
   base:

@@ -590,6 +590,20 @@ class TestIncludeByConfigValue:
         ))
         assert ConfigParser().parse(stage).get_str("world.NAME") == "Ettrial"
 
+    def test_base_value_reaches_include_paths(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="world:\n  NAME: Ettrial\n")
+        stage = write_yaml(tmp_path, "stage.yml", "include: ${WORLD_ROOT}/config/*.yml\n")
+        cfg = ConfigParser().parse(stage, base={"WORLD_ROOT": root.as_posix()})
+        assert cfg.get_str("world.NAME") == "Ettrial" and cfg.get_str("WORLD_ROOT") == root.as_posix()
+
+    def test_file_value_beats_base_value(self, tmp_path: Path) -> None:
+        root = self.world(tmp_path, world="world:\n  NAME: Ettrial\n")
+        stage = write_yaml(tmp_path, "stage.yml", (
+            f"include: ${{WORLD_ROOT}}/config/*.yml\nWORLD_ROOT: {root.as_posix()}\n"
+        ))
+        cfg = ConfigParser().parse(stage, base={"WORLD_ROOT": (tmp_path / "other").as_posix()})
+        assert cfg.get_str("world.NAME") == "Ettrial" and cfg.get_str("WORLD_ROOT") == root.as_posix()
+
     def test_glob_merges_in_name_order_and_world_wins_over_defaults(self, tmp_path: Path) -> None:
         root = self.world(
             tmp_path,

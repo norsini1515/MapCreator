@@ -11,8 +11,10 @@ including file itself, and from every file that includes it (those win, as in
 the merge). That is how a stage reaches a world's own settings:
 
     include:
-      - ../world_root.yml                  # sets WORLD_ROOT
-      - ${WORLD_ROOT}/config/*.yml         # the world's files; none is fine
+      - ${WORLD_ROOT}/config/*.yml         # the world's files
+
+WORLD_ROOT itself comes from `base`, the values handed to parse() under
+everything else (the CLI passes the chosen world's root), or from any file.
 
 Interpolation handles three kinds of reference:
   - ${env.KEY}  -> the run values: PROCESS, RUN_TIMESTAMP (strict: missing -> error)
@@ -96,9 +98,13 @@ class ConfigParser:
     
     # -- public surface --------------------------------------------------------
 
-    def parse(self, inputs_path: str | Path) -> InputConfig:
+    def parse(self, inputs_path: str | Path, base: Mapping[str, Any] | None = None) -> InputConfig:
         """
         Read `inputs_path`, resolve include + interpolation, return InputConfig.
+
+        base : values merged under everything else, so any file can override
+               them; include paths can use them. The CLI passes the chosen
+               world's root here as {"WORLD_ROOT": ...}.
 
         Raises
         ------
@@ -110,7 +116,9 @@ class ConfigParser:
         logger.section(f"Resolving config from YAML: {yaml_path}")
 
         raw = self._load_raw_yaml(yaml_path)
-        merged = self._resolve_include(yaml_path, raw, ancestors=(yaml_path,), below={}, above={})
+        below = dict(base or {})
+        merged = self._resolve_include(yaml_path, raw, ancestors=(yaml_path,), below=below, above={})
+        merged = self._deep_merge(below, merged, _source=yaml_path.name)
         resolved = self._interpolate(merged)
 
         if logger.isEnabledFor(log.DEBUG):

@@ -39,27 +39,29 @@ and what to know before working in it.
 
 ```
 pip install -e .[dev]
-mapc --help
+mapc initialize Ettrial       # set up a world (or bring its settings up to date)
+mapc use Ettrial              # the default world for later commands
 mapc extract-all
 pytest
 ```
 
-World data lives outside the repo, in one folder per world. Set its path once,
-as `WORLD_ROOT` in `mapcreator/config/world_root.yml`. Under it:
+World data lives outside the repo, in one folder per world. The known worlds,
+and where new ones go (`MAP_DATA`), are in `mapcreator/config/worlds.yml`;
+`mapc worlds` lists them. A world's folder:
 
 ```
-<WORLD_ROOT>/
-  config/      the world's own settings (world.yml, tuning.yml, ...)
+<world>/
+  config/      every setting the world runs with (copied from the repo by `mapc initialize`)
   sources/     source art (Ettrial's sketch: baseland_*.jpg, newest by date wins)
   edits/       edit layers
   generated/   pipeline output
   logs/        run logs, one folder per command, one file per run
 ```
 
-Settings are YAML: definitions every world uses in `mapcreator/config/global/`,
-defaults in `mapcreator/config/defaults/`, the world's own settings in
-`<WORLD_ROOT>/config/`, and one inputs file per command group in
-`mapcreator/config/stages/`. See `mapcreator/config/config_readme.md`.
+Settings are YAML. The repo holds the starting settings (`mapcreator/config/global/`
+and `defaults/`) and one inputs file per command group (`config/stages/`); each
+world holds its own copy of the settings, and runs read only that. See
+`mapcreator/config/config_readme.md` and `mapcreator/world/world_readme.md`.
 
 Open work is tracked in `TODOS.md`.
 

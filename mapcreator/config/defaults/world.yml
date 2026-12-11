@@ -1,6 +1,5 @@
-# world.yml (defaults)
-# What describes a world. Each world sets its own in <WORLD_ROOT>/config/world.yml;
-# anything it leaves out falls back to these.
+# world.yml
+# What describes this world: its name, its grid, where its source files are.
 
 world:
   NAME: world                         # display name, used in logs and log file names

@@ -5,7 +5,7 @@ YAML into config, resolves and builds the world's directory layout, configures
 logging once, and finds the stage's input files.
 
     from mapcreator.environ import init_pipeline_config
-    p = init_pipeline_config("extract_sketch", process="extract-all")
+    p = init_pipeline_config("extract_sketch", process="extract-all", world_root=root)
     p.cfg.get_float("vectorize.MIN_AREA")
     p.dirs.world.generated                     # Path, from the `dirs` layout
     p.transfers.fetchables.sketch_image.path   # newest matching source image
@@ -20,7 +20,7 @@ import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Mapping
 
 from mapcreator import log
 from mapcreator.utils.errors import fail
@@ -113,6 +113,9 @@ class PipelineConfig:
         verbose: bool = False,
         resolve_fetchables: bool = True,
         to_file: bool = True,
+        world_root: Path | None = None,
+        required_keys: Iterable[str] = (),
+        missing_hint: str = "",
     ) -> PipelineConfig:
         """
         Resolve config and directories, configure logging once, find the
@@ -124,6 +127,11 @@ class PipelineConfig:
         resolve_fetchables : bind each fetchable to its newest matching file now
                              (a missing input fails the build). False skips.
         to_file            : write a run log file (False: console only).
+        world_root         : the world's folder, handed to the parser as
+                             WORLD_ROOT under every file (a file can still set it).
+        required_keys      : dotted keys the resolved config must have; any
+                             missing fails the build before anything is written.
+        missing_hint       : appended to that failure (how to add the keys).
 
         Logging is configured exactly once, after the config and layout are
         resolved, because the log folder comes from the layout. A failure
@@ -134,7 +142,14 @@ class PipelineConfig:
 
         # -- run values, config, layout (pure: nothing on disk changes) --------
         env = build_run_values(process)
-        cfg = ConfigParser(env=env).parse(inputs_path)
+        base = {"WORLD_ROOT": Path(world_root).as_posix()} if world_root is not None else None
+        try:
+            cfg = ConfigParser(env=env).parse(inputs_path, base=base)
+        except KeyError as exc:
+            if world_root is None and "WORLD_ROOT" in str(exc):
+                fail(logger, f"No world chosen for {inputs_path.name}: WORLD_ROOT is not set.", KeyError, cause=exc)
+            raise
+        check_required_keys(cfg.as_dict(), required_keys, missing_hint)
         dirs = DirectoryConfig(cfg)
         verbose = verbose or cfg.get_bool("run.VERBOSE", False)
 
@@ -215,6 +230,16 @@ class PipelineConfig:
         }
 
 
+def check_required_keys(config: Mapping[str, Any], required: Iterable[str], hint: str = "") -> None:
+    """Fail, naming every one, if `config` lacks any of the dotted keys `required`."""
+    from mapcreator.world.settings import mapping_keys
+
+    missing = sorted(set(required) - mapping_keys(config))
+    if missing:
+        shown = ", ".join(missing[:12]) + (f" (+{len(missing) - 12} more)" if len(missing) > 12 else "")
+        fail(logger, f"Config is missing {len(missing)} setting(s): {shown}. {hint}".strip(), KeyError)
+
+
 def init_pipeline_config(
     stage: str | Path,
     *,
@@ -222,6 +247,9 @@ def init_pipeline_config(
     verbose: bool = False,
     resolve_fetchables: bool = True,
     to_file: bool = True,
+    world_root: Path | None = None,
+    required_keys: Iterable[str] = (),
+    missing_hint: str = "",
 ) -> PipelineConfig:
     """Thin wrapper over PipelineConfig.build(), the standard entry point."""
     return PipelineConfig.build(
@@ -230,4 +258,7 @@ def init_pipeline_config(
         verbose=verbose,
         resolve_fetchables=resolve_fetchables,
         to_file=to_file,
+        world_root=world_root,
+        required_keys=required_keys,
+        missing_hint=missing_hint,
     )

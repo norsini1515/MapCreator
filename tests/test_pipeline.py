@@ -1,7 +1,7 @@
 """
-End-to-end: init_pipeline_config() with the repo's own stage, global and
-default config files, and WORLD_ROOT pointed at a temporary world folder that
-has its own config/. Writes only under tmp_path.
+End-to-end: init_pipeline_config() with the repo's own stage files and a
+temporary world folder whose config/ was filled from the repo's defaults, the
+way `mapc initialize` fills it. Writes only under tmp_path.
 
 tests/test_pipeline.py
 """
@@ -14,12 +14,13 @@ from pathlib import Path
 import pytest
 
 from mapcreator.environ import build_run_values, init_pipeline_config, stage_path
+from mapcreator.world.settings import default_keys, plan_world_settings, write_world_settings
 
 STAGES = Path(__file__).resolve().parents[1] / "mapcreator" / "config" / "stages"
 
 
 def make_world(root: Path, *, settings: bool = True) -> None:
-    """A world folder with two sketches and, optionally, its own settings."""
+    """A world folder with two sketches and, optionally, its settings (defaults plus a few changes)."""
     (root / "sources").mkdir(parents=True)
     (root / "sources" / "baseland_12182025_1.jpg").write_bytes(b"")
     (root / "sources" / "baseland_10282025.jpg").write_bytes(b"")
@@ -31,60 +32,76 @@ def make_world(root: Path, *, settings: bool = True) -> None:
             "sources:\n  SKETCH_GLOB: 'baseland_*.jpg'\n"
         )
         (root / "config" / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0\n")
+        write_world_settings(plan_world_settings(root / "config", "Testworld"))
 
 
-@pytest.fixture
-def run_setup(tmp_path, yaml_writer):
-    """A world folder, and a local stage file that includes the real
-    extract_sketch.yml and points WORLD_ROOT at it (the per-machine override)."""
-    root = tmp_path / "Testworld"
-    make_world(root)
-    stage = yaml_writer(tmp_path, "stage.yml", (
-        f"include: {(STAGES / 'extract_sketch.yml').as_posix()}\n"
-        f"WORLD_ROOT: '{root.as_posix()}'\n"
-    ))
-    yield root, stage
+@pytest.fixture(autouse=True)
+def clear_log_handlers():
+    yield
     logging.getLogger("mapcreator").handlers.clear()
 
 
-def test_build_end_to_end(run_setup):
-    root, stage = run_setup
-    p = init_pipeline_config(stage, process="extract-all")
+@pytest.fixture
+def world_root(tmp_path):
+    root = tmp_path / "Testworld"
+    make_world(root)
+    return root
+
+
+def test_build_end_to_end(world_root):
+    root = world_root
+    p = init_pipeline_config("extract_sketch", process="extract-all", world_root=root,
+                             required_keys=default_keys())
 
     assert p.world == "Testworld" and p.process == "extract-all"   # from <root>/config/world.yml
     assert p.dirs.world.root == root
     assert p.dirs.world.generated == root / "generated" and p.dirs.world.generated.is_dir()
     assert p.transfers.fetchables.sketch_image.path == root / "sources" / "baseland_12182025_1.jpg"
-    assert p.cfg.get_float("vectorize.MIN_AREA") == 4.0             # world tuning beats the default
-    assert p.cfg.get_int("vectorize.MIN_POINTS") == 3               # default kept
+    assert p.cfg.get_float("vectorize.MIN_AREA") == 4.0             # the world's value, kept by the fill
+    assert p.cfg.get_int("vectorize.MIN_POINTS") == 3               # added by the fill
     assert p.cfg.get_int("grid.XMAX") == 3800 and p.cfg.get_str("grid.CRS") == "EPSG:3857"
     assert p.log_path.parent == root / "logs" / "extract-all"
     assert p.log_path.name.startswith("Testworld-extract-all_")
     assert "Run initialized" in p.log_path.read_text()
 
 
-def test_world_without_settings_uses_defaults(tmp_path, yaml_writer):
-    root = tmp_path / "Bare"
-    make_world(root, settings=False)
-    (root / "sources" / "sketch_20261211.png").write_bytes(b"")
+def test_runs_read_only_the_world(world_root):
+    """A key the world doesn't have is not filled in from the repo."""
+    tuning = world_root / "config" / "tuning.yml"
+    tuning.write_text(tuning.read_text().replace("  MIN_POINTS: 3", "  # MIN_POINTS removed"))
+    p = init_pipeline_config("extract_sketch", process="extract-all", world_root=world_root)
+    assert "MIN_POINTS" not in p.cfg.raw("vectorize")
+
+
+def test_missing_setting_fails_and_names_it(world_root):
+    tuning = world_root / "config" / "tuning.yml"
+    tuning.write_text(tuning.read_text().replace("  MIN_POINTS: 3", "  # MIN_POINTS removed"))
+    with pytest.raises(KeyError, match=r"vectorize\.MIN_POINTS.*mapc initialize"):
+        init_pipeline_config("extract_sketch", process="extract-all", world_root=world_root,
+                             required_keys=default_keys(), missing_hint="Run `mapc initialize`.")
+    assert not (world_root / "generated").exists()                  # failed before writing anything
+
+
+def test_no_world_fails_clearly():
+    with pytest.raises(KeyError, match="No world chosen"):
+        init_pipeline_config("extract_sketch", process="extract-all")
+
+
+def test_local_file_can_set_world_root(world_root, tmp_path, yaml_writer):
+    """A local inputs file that sets WORLD_ROOT wins over the chosen world."""
     stage = yaml_writer(tmp_path, "stage.yml", (
         f"include: {(STAGES / 'extract_sketch.yml').as_posix()}\n"
-        f"WORLD_ROOT: '{root.as_posix()}'\n"
+        f"WORLD_ROOT: '{world_root.as_posix()}'\n"
     ))
-    try:
-        p = init_pipeline_config(stage, process="extract-all")
-        assert p.world == "world" and p.cfg.get_int("grid.XMAX") == 1000
-        assert p.transfers.fetchables.sketch_image.path.name == "sketch_20261211.png"
-        assert (root / "config").is_dir()                           # the layout creates it
-    finally:
-        logging.getLogger("mapcreator").handlers.clear()
+    p = init_pipeline_config(stage, process="extract-all", world_root=tmp_path / "elsewhere")
+    assert p.dirs.world.root == world_root
 
 
-def test_extract_config_from_pipeline(run_setup):
+def test_extract_config_from_pipeline(world_root):
     from mapcreator.config.models import extract_config_from_pipeline
 
-    root, stage = run_setup
-    p = init_pipeline_config(stage, process="extract-vector")
+    root = world_root
+    p = init_pipeline_config("extract_sketch", process="extract-vector", world_root=root)
     ex = extract_config_from_pipeline(p)
     assert ex.image.name == "baseland_12182025_1.jpg"
     assert ex.out_dir == root / "generated"
@@ -92,12 +109,12 @@ def test_extract_config_from_pipeline(run_setup):
     assert set(ex.class_config.get_run_scheme_sections()) == {"base", "terrain", "climate"}
 
 
-def test_missing_source_fails_before_any_stage_code(run_setup):
-    root, stage = run_setup
+def test_missing_source_fails_before_any_stage_code(world_root):
+    root = world_root
     for f in (root / "sources").iterdir():
         f.unlink()
     with pytest.raises(FileNotFoundError, match="sketch_image"):
-        init_pipeline_config(stage, process="extract-all")
+        init_pipeline_config("extract_sketch", process="extract-all", world_root=root)
 
 
 class TestRunValues:

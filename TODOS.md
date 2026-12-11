@@ -5,12 +5,16 @@ section here.
 
 ## config
 
-- **World initialization run.** A command that sets up a new world folder:
-  creates the layout and copies `config/defaults/world.yml` and `tuning.yml`
-  into `<WORLD_ROOT>/config/` when they are not already there.
 - More definitions in `config/global/`: palettes, terrain types, climate types.
 - `ClassConfig` in `models.py` prints its defines with `print()`; use the log
   or drop it.
+
+## world
+
+- Report dropped defaults apart from keys a world added: `initialize` could
+  keep a record of which keys came from the defaults, so a key the repo later
+  removes is called out as removable while the world's own keys stay quiet.
+- A key copied in at the very top of a world file gets no blank line after it.
 
 ## extract
 

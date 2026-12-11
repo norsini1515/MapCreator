@@ -61,25 +61,25 @@ Only two values come from the run itself, as `${env.*}`:
 | `PROCESS` | the command name (`extract-all`, `paint`, ...); names the log folder |
 | `RUN_TIMESTAMP` | when the run started, `%Y%m%d_%H%M%S` |
 
-Everything else is config. The world is its folder: `WORLD_ROOT` in
-`config/world_root.yml`. The world's own settings live in
-`<WORLD_ROOT>/config/*.yml`, over the repo's `config/defaults/`. To run on
-another machine or world, change `WORLD_ROOT`, or override it from a local
-inputs file that includes the stage.
+Everything else is config. The world is its folder, `WORLD_ROOT`, handed to
+the parser as a base value under every file:
+`ConfigParser(env=...).parse(path, base={"WORLD_ROOT": ...})`, or
+`init_pipeline_config(..., world_root=...)`. The CLI picks the world (see
+`world/world_readme.md`). Any file can still set `WORLD_ROOT` and win.
+
+`init_pipeline_config(..., required_keys=...)` fails the build, before
+anything is written, if the resolved config lacks any of those dotted keys.
+The CLI passes every key the repo's default files define.
 
 ## Inputs files
 
 Each stage has one inputs file under `mapcreator/config/stages/`. It includes
-the global definitions, the defaults, which world, and that world's own
-settings, then adds only what the stage owns (its files):
+the world's settings, then adds only what the stage owns (its files):
 
 ```yaml
 # stages/extract_sketch.yml
 include:
-  - ../global/*.yml                   # definitions every world uses
-  - ../defaults/*.yml                 # fallbacks a world can override
-  - ../world_root.yml                 # WORLD_ROOT
-  - ${WORLD_ROOT}/config/*.yml        # the world's own settings (none is fine)
+  - ${WORLD_ROOT}/config/*.yml        # every setting the world runs with
 
 fetchables:
   - name: sketch_image
@@ -94,9 +94,9 @@ including file's folder; an absolute path is used as is.
 
 * **References.** An include path can use `${env.*}`, and config values that
   are known when it is read: values from files earlier in the same include
-  list, from the including file itself, and from every file that includes it.
-  Those outer files win, as in the merge, so a local file can change
-  `WORLD_ROOT` and the stage's `${WORLD_ROOT}/config/*.yml` follows. A value
+  list, from the including file itself, from every file that includes it, and
+  from the base values. Outer files win, as in the merge, so a local file can
+  change `WORLD_ROOT` and the stage's `${WORLD_ROOT}/config/*.yml` follows. A value
   that isn't known yet fails and names itself; `${dirs.*}` is not available.
 * **Globs.** A path with `*`, `?` or `[` includes every matching file, in name
   order, and matching nothing is fine. A plain path must exist.

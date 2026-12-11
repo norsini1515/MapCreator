@@ -1,5 +1,5 @@
 # run.yml
-# How every run logs. A world can override these from its own config folder.
+# How every run logs.
 
 run:
   VERBOSE: false                      # DEBUG logging (also: --verbose)

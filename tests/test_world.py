@@ -1,0 +1,330 @@
+"""
+Worlds: the worlds file (registry), filling a world's settings from the repo's
+defaults, checking its definitions, `initialize_world()`, and the world
+commands. Writes only under tmp_path; the worlds file is a temporary one.
+
+tests/test_world.py
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from mapcreator.world import registry as reg
+from mapcreator.world.initialize import initialize_world
+from mapcreator.world.registry import (
+    ENV_VAR,
+    load_registry,
+    register_world,
+    resolve_world,
+    set_current,
+    yaml_round_trip,
+)
+from mapcreator.world.settings import (
+    check_definitions,
+    default_files,
+    default_keys,
+    extra_keys,
+    fill_missing,
+    plan_world_settings,
+    write_world_settings,
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    """A temporary worlds file as the default, no MAPC_WORLD, no leftover log handlers."""
+    worlds = tmp_path / "worlds.yml"
+    worlds.write_text(f"# my worlds\nMAP_DATA: '{(tmp_path / 'map_data').as_posix()}'\n")
+    monkeypatch.setattr(reg, "WORLDS_FILE", worlds)
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    yield worlds
+    logging.getLogger("mapcreator").handlers.clear()
+
+
+def load(text: str):
+    return yaml_round_trip().load(text)
+
+
+def dump(doc) -> str:
+    import io
+    buf = io.StringIO()
+    yaml_round_trip().dump(doc, buf)
+    return buf.getvalue()
+
+
+# --- registry ----------------------------------------------------------------
+
+class TestRegistry:
+
+    def test_empty_file_has_no_worlds(self, isolated):
+        r = load_registry()
+        assert r.worlds == {} and r.current is None and r.map_data.name == "map_data"
+
+    def test_register_and_find_any_case(self, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        r = load_registry()
+        assert r.find("ettrial").name == "Ettrial" and r.find("ETTRIAL").root == tmp_path / "E"
+        assert r.find("nope") is None
+
+    def test_register_same_folder_twice_is_fine(self, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        assert register_world("ettrial", tmp_path / "E").name == "Ettrial"
+        assert list(load_registry().worlds) == ["Ettrial"]
+
+    def test_register_other_folder_fails(self, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        with pytest.raises(ValueError, match="already registered"):
+            register_world("Ettrial", tmp_path / "other")
+
+    def test_relative_path_is_under_map_data(self, isolated, tmp_path):
+        isolated.write_text(isolated.read_text() + "worlds:\n  Sandbox: Sandbox\n")
+        assert load_registry().worlds["Sandbox"] == tmp_path / "map_data" / "Sandbox"
+
+    def test_set_current_keeps_comments(self, isolated, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        assert set_current("ETTRIAL").name == "Ettrial"
+        text = isolated.read_text()
+        assert "# my worlds" in text and "CURRENT: Ettrial" in text
+
+    def test_unknown_world_fails_listing_known(self, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        with pytest.raises(KeyError, match=r"known: \['Ettrial'\].*mapc initialize"):
+            set_current("Nope")
+
+
+class TestResolveWorld:
+
+    @pytest.fixture(autouse=True)
+    def two_worlds(self, tmp_path):
+        register_world("Ettrial", tmp_path / "E")
+        register_world("Sandbox", tmp_path / "S")
+        set_current("Ettrial")
+
+    def test_current_by_default(self):
+        assert resolve_world().name == "Ettrial"
+
+    def test_env_beats_current(self, monkeypatch):
+        monkeypatch.setenv(ENV_VAR, "sandbox")
+        assert resolve_world().name == "Sandbox"
+
+    def test_flag_beats_env(self, monkeypatch):
+        monkeypatch.setenv(ENV_VAR, "sandbox")
+        assert resolve_world("ETTRIAL").name == "Ettrial"
+
+    def test_nothing_chosen_is_none(self, isolated):
+        isolated.write_text("worlds: {}\n")
+        assert resolve_world() is None
+
+
+# --- filling settings ----------------------------------------------------------
+
+class TestFillMissing:
+
+    DEFAULT = (
+        "grid:\n"
+        "  CRS: 'EPSG:3857'   # stand-in\n"
+        "  XMIN: 0\n"
+        "  XMAX: 1000\n"
+        "\n"
+        "sketch:\n"
+        "  ADD_PARITY: true\n"
+    )
+
+    def test_adds_only_missing_keys_and_keeps_values(self):
+        world = load("# mine\ngrid:\n  XMAX: 3800   # square\n")
+        added = fill_missing(world, load(self.DEFAULT))
+        assert added == ["grid.CRS", "grid.XMIN", "sketch"]
+        assert world["grid"]["XMAX"] == 3800
+        text = dump(world)
+        assert "# mine" in text and "# square" in text and "# stand-in" in text
+
+    def test_new_keys_follow_the_default_order(self):
+        world = load("grid:\n  XMAX: 3800\n")
+        fill_missing(world, load(self.DEFAULT))
+        assert list(world["grid"]) == ["CRS", "XMIN", "XMAX"]
+
+    def test_keeps_the_blank_line_between_sections(self):
+        world = load("grid:\n  XMAX: 3800\n\nwind:\n  WIND_SHEAR: 0.3\n")
+        fill_missing(world, load(self.DEFAULT))
+        assert "ADD_PARITY: true\n\nwind:" in dump(world)
+
+    def test_world_keys_are_kept_and_reported(self):
+        world = load("grid:\n  XMAX: 3800\nwind:\n  WIND_SHEAR: 0.3\n")
+        default = load(self.DEFAULT)
+        fill_missing(world, default)
+        assert world["wind"]["WIND_SHEAR"] == 0.3
+        assert extra_keys(world, default) == ["wind"]
+
+    def test_lists_are_not_merged(self):
+        world = load("dirs:\n  world:\n    - {name: root, dir: x}\n")
+        assert fill_missing(world, load("dirs:\n  world:\n    - {name: root, dir: y}\n    - {name: logs}\n")) == []
+        assert len(world["dirs"]["world"]) == 1
+
+    def test_second_fill_adds_nothing(self):
+        world = load("grid:\n  XMAX: 3800\n")
+        fill_missing(world, load(self.DEFAULT))
+        assert fill_missing(world, load(self.DEFAULT)) == []
+
+
+class TestPlanWorldSettings:
+
+    def test_new_world_gets_every_file_and_its_name(self, tmp_path):
+        plans = plan_world_settings(tmp_path / "config", "Fresh")
+        assert all(p.created for p in plans)
+        write_world_settings(plans)
+        names = sorted(f.name for f in (tmp_path / "config").iterdir())
+        assert names == sorted(f.name for f in default_files())
+        assert "NAME: Fresh" in (tmp_path / "config" / "world.yml").read_text()
+        registry = next(f for f in default_files() if f.name == "class_registry.yml")
+        assert (tmp_path / "config" / "class_registry.yml").read_text() == registry.read_text()
+
+    def test_existing_name_is_not_replaced(self, tmp_path):
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "world.yml").write_text("world:\n  NAME: Mine\n")
+        write_world_settings(plan_world_settings(tmp_path / "config", "Other"))
+        assert "NAME: Mine" in (tmp_path / "config" / "world.yml").read_text()
+
+    def test_up_to_date_world_writes_nothing(self, tmp_path):
+        write_world_settings(plan_world_settings(tmp_path / "config", "W"))
+        assert not any(p.changed for p in plan_world_settings(tmp_path / "config", "W"))
+
+
+def test_default_keys_cover_every_file():
+    keys = default_keys()
+    assert {"vectorize.MIN_AREA", "grid.CRS", "run.LOG_DIR", "dirs.world", "classes.terrain", "run_scheme.base"} <= keys
+
+
+# --- definitions ---------------------------------------------------------------
+
+class TestCheckDefinitions:
+
+    def world_config(self, tmp_path) -> dict:
+        import yaml
+        write_world_settings(plan_world_settings(tmp_path, "W"))
+        data: dict = {}
+        for name in ("class_registry.yml", "class_run_scheme.yml"):
+            data.update(yaml.safe_load((tmp_path / name).read_text()))
+        return data
+
+    def test_repo_definitions_pass(self, tmp_path):
+        assert check_definitions(self.world_config(tmp_path)) == []
+
+    def test_run_scheme_id_not_in_registry(self, tmp_path):
+        cfg = self.world_config(tmp_path)
+        cfg["run_scheme"]["base"]["odd"] = 99
+        assert any("missing ids" in p for p in check_definitions(cfg))
+
+    def test_removed_role(self, tmp_path):
+        cfg = self.world_config(tmp_path)
+        for spec in cfg["classes"]["terrain"]["defines"].values():
+            spec.pop("role", None)
+        assert any("classes.terrain" in p and "mountain" in p for p in check_definitions(cfg))
+
+
+# --- initialize ------------------------------------------------------------------
+
+def make_sketch(root: Path) -> None:
+    (root / "sources").mkdir(parents=True, exist_ok=True)
+    (root / "sources" / "sketch_20261211.png").write_bytes(b"")
+
+
+class TestInitializeWorld:
+
+    def test_dry_run_writes_nothing(self, isolated, tmp_path):
+        report = initialize_world("Fresh", dry_run=True)
+        assert report.world.root == tmp_path / "map_data" / "Fresh"
+        assert not report.world.root.exists() and load_registry().worlds == {}
+        assert any("would create" in line for line in report.lines())
+
+    def test_new_world_under_map_data(self, tmp_path):
+        report = initialize_world("Fresh")
+        root = tmp_path / "map_data" / "Fresh"
+        assert report.world.root == root and load_registry().find("fresh").root == root
+        for sub in ("config", "sources", "edits", "generated", "logs/initialize"):
+            assert (root / sub).is_dir()
+        assert report.pipeline.world == "Fresh" and report.problems == []
+        assert "is ready" in report.pipeline.log_path.read_text()
+
+    def test_path_option(self, tmp_path):
+        report = initialize_world("Elsewhere", path=tmp_path / "other" / "E")
+        assert report.world.root == tmp_path / "other" / "E" and (tmp_path / "other" / "E" / "config").is_dir()
+
+    def test_existing_world_gets_only_missing_keys(self, tmp_path):
+        root = tmp_path / "map_data" / "Ettrial"
+        (root / "config").mkdir(parents=True)
+        (root / "config" / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0\nwind:\n  WIND_SHEAR: 0.3\n")
+        report = initialize_world("Ettrial", to_file=False)
+        tuning = next(f for f in report.files if f.name == "tuning.yml")
+        assert "vectorize.MIN_POINTS" in tuning.added and tuning.extra == ["wind"]
+        assert report.pipeline.cfg.get_float("vectorize.MIN_AREA") == 4.0
+        assert report.pipeline.cfg.get_float("wind.WIND_SHEAR") == 0.3
+
+    def test_rerun_changes_nothing(self):
+        initialize_world("Fresh", to_file=False)
+        report = initialize_world("FRESH", to_file=False)
+        assert report.world.name == "Fresh" and not report.created and not report.updated
+
+    def test_bad_definitions_fail_after_writing(self, tmp_path):
+        root = tmp_path / "map_data" / "Broken"
+        (root / "config").mkdir(parents=True)
+        (root / "config" / "class_run_scheme.yml").write_text(
+            "run_scheme:\n  base: {odd: 99, even: 1, none: -1}\n  terrain: {odd: 0, even: 1, none: -1}\n"
+            "  climate: {odd: 0, even: 1, none: -1}\n"
+        )
+        with pytest.raises(ValueError, match="problem"):
+            initialize_world("Broken", to_file=False)
+        assert (root / "config" / "world.yml").is_file()
+
+    def test_name_must_be_plain(self):
+        with pytest.raises(ValueError, match="plain name"):
+            initialize_world("a/b", dry_run=True)
+
+    def test_no_map_data_needs_path(self, isolated):
+        isolated.write_text("worlds: {}\n")
+        with pytest.raises(ValueError, match="MAP_DATA"):
+            initialize_world("Fresh", dry_run=True)
+
+
+# --- commands ----------------------------------------------------------------------
+
+class TestCommands:
+
+    runner = CliRunner()
+
+    def invoke(self, *args: str):
+        from mapcreator.cli.__main__ import app
+        return self.runner.invoke(app, list(args))
+
+    def test_initialize_worlds_use(self, tmp_path):
+        assert self.invoke("initialize", "Ettrial").exit_code == 0
+        assert self.invoke("initialize", "Sandbox").exit_code == 0
+        result = self.invoke("use", "sandbox")
+        assert result.exit_code == 0 and "Default world: Sandbox" in result.output
+        listing = self.invoke("worlds").output
+        assert "* Sandbox" in listing and "  Ettrial" in listing
+
+    def test_dry_run_prints_plan(self):
+        result = self.invoke("initialize", "Fresh", "--dry-run")
+        assert result.exit_code == 0 and "would create" in result.output and "nothing written" in result.output
+
+    def test_command_runs_on_current_world(self, tmp_path):
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        make_sketch(tmp_path / "map_data" / "Ettrial")
+        from mapcreator.cli.app import start_run
+        p = start_run("extract_sketch", "extract-image", resolve_fetchables=True)
+        assert p.dirs.world.root == tmp_path / "map_data" / "Ettrial"
+        assert p.transfers.fetchables.sketch_image.path.name == "sketch_20261211.png"
+
+    def test_command_fails_on_outdated_world(self, tmp_path):
+        self.invoke("initialize", "Ettrial")
+        tuning = tmp_path / "map_data" / "Ettrial" / "config" / "tuning.yml"
+        tuning.write_text("vectorize:\n  MIN_AREA: 4.0\n")
+        from mapcreator.cli.app import start_run
+        with pytest.raises(KeyError, match="mapc initialize"):
+            start_run("extract_sketch", "extract-image", world="ettrial")

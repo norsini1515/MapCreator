@@ -2,15 +2,13 @@
 # Inputs for the hand-drawn (sketch) extraction commands:
 # extract-all, extract-image, extract-vector, extract-raster.
 #
-# Merge order (later wins): global definitions, repo defaults, which world,
-# then the world's own settings. This file overrides them all, so it only
-# declares what the stage itself owns (its files).
+# WORLD_ROOT is the chosen world's folder (--world, MAPC_WORLD, or CURRENT in
+# config/worlds.yml). Runs read only the world's own settings, which
+# `mapc initialize` copies from the repo. This file adds what the stage itself
+# owns (its files) and overrides the world's files.
 
 include:
-  - ../global/*.yml                   # definitions every world uses
-  - ../defaults/*.yml                 # fallbacks a world can override
-  - ../world_root.yml                 # WORLD_ROOT
-  - ${WORLD_ROOT}/config/*.yml        # the world's own settings (none is fine)
+  - ${WORLD_ROOT}/config/*.yml
 
 fetchables:
   - name: sketch_image                # newest match wins (by version, then date in the name)

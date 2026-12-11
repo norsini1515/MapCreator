@@ -1,10 +1,10 @@
 # directories.yml
-# The world folder structure under WORLD_ROOT (set in config/world_root.yml).
+# The world folder structure under WORLD_ROOT, the world's folder.
 #
 # Each entry: name (becomes dirs.<section>.<name>), dir, and an optional parent
 # in the same section. No parent means a root: dir is an absolute path.
-# A world can add entries, or replace one by repeating its name, from its own
-# config folder.
+# The config folder must stay at <WORLD_ROOT>/config: that is where runs look
+# for the world's settings.
 
 dirs:
   world:

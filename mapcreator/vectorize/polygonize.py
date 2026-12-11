@@ -25,7 +25,7 @@ from mapcreator.config.models import ExtractConfig
 logger = log.getLogger(__name__)
 
 # Fallbacks when a caller passes no thresholds. Runs take theirs from the
-# config (vectorize.MIN_AREA, vectorize.MIN_POINTS in config/defaults/tuning.yml).
+# config (vectorize.MIN_AREA, vectorize.MIN_POINTS in the world's tuning.yml).
 MIN_AREA: float = 2.0
 MIN_POINTS: int = 3
 

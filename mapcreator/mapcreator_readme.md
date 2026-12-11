@@ -10,7 +10,9 @@ The package is laid out by pipeline stage, so folders follow the data:
 | `edits/`          | edit       | changes on top of generated layers (today: paint and recolor class rasters) |
 | `terrain/`        | build      | heightmap from resolved layers (placeholder) |
 | `apps/`           | (tools)    | interactive tools on top of the pipeline (placeholder: the tuner) |
-| `config/`         | (shared)   | settings: YAML defaults, the models that load them, paths, constants |
+| `config/`         | (shared)   | settings: YAML defaults, the worlds file, stage inputs, the models that load them |
+| `world/`          | (shared)   | known worlds, choosing one for a run, copying settings into a world |
+| `environ/`        | (shared)   | reading config: includes, references, the folder layout, input files, run setup |
 | `cli/`            | (entry)    | the `mapc` command; one module per command group |
 | `log/`            | (shared)   | semantic logging (section, process_step, success, ...) |
 
@@ -19,13 +21,13 @@ The package is laid out by pipeline stage, so folders follow the data:
 - **Every run starts with `init_pipeline_config`** (the CLI's `start_run`). It
   resolves the stage's YAML, builds the world's
   folders, configures logging once, and finds the input files.
-- **Settings live in YAML.** Shared defaults and configurations in
-  definitions in `config/global/`, defaults in `config/defaults/`, the world's
-  own settings in `<WORLD_ROOT>/config/`, one inputs file per stage in
-  `config/stages/`. Code reads them through the
+- **Settings live in YAML, and each world has its own.** The repo's
+  `config/global/` and `config/defaults/` are copied into a world by
+  `mapc initialize`; runs read only the world's copy, plus one inputs file per
+  stage in `config/stages/`. Code reads them through the
   run's `InputConfig` (`p.cfg.get_float("vectorize.MIN_AREA")`), never raw dicts.
-- **World data lives outside the repo**, under `WORLD_ROOT`
-  (`config/world_root.yml`).
+- **World data lives outside the repo.** `config/worlds.yml` lists the worlds;
+  a run's world is `--world`, then `MAPC_WORLD`, then `CURRENT` there.
 - **Paths come from the layout** (`p.dirs.world.generated`) and source files from
   fetchables (`p.transfers.fetchables.sketch_image.path`). Nothing hard-codes a
   machine path.

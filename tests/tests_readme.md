@@ -10,14 +10,17 @@ pytest
 | `test_config.py`      | `ConfigParser` and `InputConfig`: accessors, parsing, interpolation, include merging, include paths from config values and globs |
 | `test_directories.py` | the layout model, references, building on disk |
 | `test_files.py`       | newest-file ranking, fetchables, deliverables |
-| `test_pipeline.py`    | `init_pipeline_config()` end to end with the real stage file and a temporary world folder (with and without its own config); run values |
+| `test_world.py`       | the worlds file, choosing a world, filling settings, definition checks, `initialize_world()`, the world commands |
+| `test_pipeline.py`    | `init_pipeline_config()` end to end with the real stage files and a temporary world; runs read only the world; missing settings fail; run values |
 | `test_errors.py`      | `fail()`: exception types, chaining, the log record's line |
 | `conftest.py`         | `yaml_writer`: write a YAML file into a test folder |
 
 ## What to know before jumping in
 
-- Tests write only under pytest's `tmp_path`. The end-to-end tests include the
-  real `extract_sketch.yml` and override `WORLD_ROOT` with a temporary folder,
-  the same way a local stage file can.
+- Tests write only under pytest's `tmp_path`. The end-to-end tests run the
+  real stage files on a temporary world filled from the repo's defaults.
+- `test_world.py` points the worlds file at a temporary one (monkeypatching
+  `mapcreator.world.registry.WORLDS_FILE`) and clears `MAPC_WORLD`, so it never
+  touches `config/worlds.yml`.
 
 Open work: [TODOS.md, tests](../TODOS.md#tests).

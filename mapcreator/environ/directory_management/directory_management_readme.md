@@ -18,9 +18,9 @@ dirs.build_directories(dry_run=True)        # report what would be made
 
 ## The layout file
 
-The layout is YAML, in the `dirs` section of
-`mapcreator/config/defaults/directories.yml`. `WORLD_ROOT` comes from
-`config/world_root.yml`:
+The layout is YAML, in the `dirs` section of the world's `directories.yml`
+(copied from `mapcreator/config/defaults/directories.yml`). `WORLD_ROOT` is
+the chosen world's folder:
 
 ```yaml
 dirs:

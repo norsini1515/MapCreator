@@ -5,7 +5,7 @@ access); this module turns the resolved values into dataclasses the pipeline
 works with:
 
 - ClassRegistry, RunSchemeConfig, ClassConfig: classes and colors per schema
-  (config/global/class_registry.yml, config/global/class_run_scheme.yml)
+  (the world's class_registry.yml and class_run_scheme.yml, copied from config/global/)
 - ExtractConfig: one sketch extraction run (config/stages/extract_sketch.yml)
 
 Entry points: class_config_from_input(cfg) and extract_config_from_pipeline(p).
@@ -308,11 +308,12 @@ def class_config_from_input(cfg: InputConfig, *, validate: bool = True) -> Class
     """The class registry and run scheme from a run's resolved config.
 
     Both come from global definition files a stage includes
-    (config/global/class_registry.yml, class_run_scheme.yml).
+    (the world's class_registry.yml and class_run_scheme.yml, which
+    `mapc initialize` copies from config/global/).
     """
     for key in ("classes", "run_scheme"):
         if key not in cfg:
-            fail(logger, f"Config has no '{key}' section; include config/global/{'class_registry' if key == 'classes' else 'class_run_scheme'}.yml in the stage file.", KeyError)
+            fail(logger, f"Config has no '{key}' section; run `mapc initialize <world>` to add {'class_registry' if key == 'classes' else 'class_run_scheme'}.yml to the world's config.", KeyError)
     registry = build_class_registry({"classes": cfg.raw("classes")})
     scheme = build_run_scheme_config({"run_scheme": cfg.raw("run_scheme")})
     return build_class_resolver(registry=registry, scheme=scheme, validate=validate)
@@ -323,7 +324,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
 
     The image is the stage's fetchable (the newest matching source file), the
     output folder is the world's generated/ folder, and every tunable comes
-    from the merged config (repo defaults, then the world's own settings).
+    from the world's own settings.
     """
     cfg = p.cfg
     return ExtractConfig(

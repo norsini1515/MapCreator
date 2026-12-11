@@ -1,18 +1,25 @@
 """The Typer app and the run setup every command shares.
 
-Command modules (extract, edit) register themselves on `app` when imported;
+Command modules (world, extract, edit) register themselves on `app` when imported;
 mapcreator/cli/__main__.py imports them all.
 
 Every command that does work starts with start_run(...), exactly once: it
 builds the run's PipelineConfig (config, layout, files) and
 configures logging. See mapcreator/environ/environ_readme.md.
+
+The run's world is --world, then MAPC_WORLD, then CURRENT in
+config/worlds.yml (see mapcreator/world/world_readme.md).
 """
 
 from pathlib import Path
+from typing import Optional
+
 import typer
 
 from mapcreator import log
 from mapcreator.environ import PipelineConfig, init_pipeline_config
+from mapcreator.world import default_keys, resolve_world
+from mapcreator.world.initialize import MISSING_HINT
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -20,6 +27,10 @@ logger = log.getLogger(__name__)
 
 # Shared options, so every command spells them the same way.
 VERBOSE_OPTION = typer.Option(False, "--verbose", "-v", help="DEBUG logging (also: run.VERBOSE in config).")
+WORLD_OPTION = typer.Option(
+    None, "--world", "-w",
+    help="World to run on (any case). Default: MAPC_WORLD, then CURRENT in config/worlds.yml.",
+)
 
 
 def inputs_option(default_stage: str) -> typer.models.OptionInfo:
@@ -34,18 +45,28 @@ def start_run(
     stage: str | Path,
     process: str,
     *,
+    world: Optional[str] = None,
     verbose: bool = False,
     resolve_fetchables: bool = True,
 ) -> PipelineConfig:
     """Build the run's PipelineConfig; logging is configured inside, once.
 
+    world : --world; None falls back to MAPC_WORLD, then CURRENT. With no
+            world at all, the inputs file must set WORLD_ROOT itself.
+
+    The world must have every setting the repo's defaults define; a missing
+    one fails the run and points at `mapc initialize`.
     Logs go to <WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log.
     """
+    chosen = resolve_world(world)
     return init_pipeline_config(
         stage,
         process=process,
         verbose=verbose,
         resolve_fetchables=resolve_fetchables,
+        world_root=chosen.root if chosen else None,
+        required_keys=default_keys(),
+        missing_hint=MISSING_HINT,
     )
 
 

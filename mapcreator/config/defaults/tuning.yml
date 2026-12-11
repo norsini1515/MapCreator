@@ -1,6 +1,5 @@
-# tuning.yml (defaults)
-# Tuning parameters for the stages. A world overrides only what it changes in
-# <WORLD_ROOT>/config/tuning.yml.
+# tuning.yml
+# Tuning parameters for the stages.
 
 vectorize:
   MIN_AREA: 2                         # drop polygons smaller than this (pre-affine, px^2)
