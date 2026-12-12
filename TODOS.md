@@ -7,14 +7,11 @@ section here.
 
 Clean up the processing half before building color (Wonderdraft) extraction:
 
-1. **Tests on synthetic masks** ([tests](#tests)): island, island with a
-   lake, island in a lake in an island, two islands touching at a pixel.
-2. **Invalid geometry** ([vectorize](#vectorize)): try polygonizing the
-   raster (`rasterio.features.shapes`) against those tests.
+1. **Class config cleanup** ([config](#config)): simplify the registry and
+   run scheme; terrain-specific logic rebuilt later or moved.
+2. **Invalid geometry** ([vectorize](#vectorize)): vectors only now; try
+   polygonizing the raster (`rasterio.features.shapes`) against the tests.
 3. **Tuning into config** ([extract](#extract)).
-4. **Split the shared back half** ([extract](#extract)): source-specific
-   front (image to masks), shared back (masks to labeled vectors to rasters).
-5. **Color extraction** on top of that seam.
 
 ## cli
 
@@ -36,8 +33,15 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 - More definitions in `config/world_template/definitions/`: palettes, terrain
   types, climate types.
-- `ClassConfig` in `models.py` prints its defines with `print()`; use the log
-  or drop it.
+- **Class config cleanup.** `models.py` carries the registry, run scheme,
+  resolver and their builders with overlapping helpers. Simplify: one place
+  to look up a class (by schema and name or id), the run scheme as "region ->
+  class" per schema. Role and terrain-specific helpers (`get_roles`, `role`,
+  `strength`, `smooth_px`) are rebuilt with terrain, or defined there.
+- **`sketch.ADD_PARITY`.** With rasters made from the mask, it only switches
+  the vectors' `parity` column between even/odd and "none". Probably remove.
+- The run scheme's `none` entries are ignored by the builder (only `even` and
+  `odd` are read); drop them from the template or give them a meaning.
 
 ## world
 
@@ -57,14 +61,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   radius, ...), and `trace_centerline_from_file` has different defaults for
   the same values. Move them to a `preprocess:` section in `tuning.yml`, read
   through `ExtractConfig`; this is also what the tuner will edit.
-- **Split the shared back half.** Only image to land mask is sketch-specific.
-  Move masks to polygons, labels and rasters into a shared module that color
-  extraction can reuse.
-- **One input type per function.** `extract_rasters` takes a Path, a
-  GeoDataFrame or a dict and branches on type; `extract_vectors` takes a Path
-  or an array. Split into one function per input.
-- **Stale docs.** `workflow.py`'s module docstring describes an older design
-  (ocean by flood fill, inland water split off); the code is parity-based.
 - **Deliverables bookkeeping.** Outputs are named by the stage's
   deliverables, but the workflow doesn't call `produced()` on them, so
   `p.transfers.deliverables.resolved_items()` stays empty. A run report
@@ -82,10 +78,12 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## vectorize
 
-- **Invalid geometry.** On Ettrial, 30 of 99 land shells (and 15 of 59
-  water shells) were invalid and needed `buffer(0)`. Find out why (likely
-  self-touching rings from the 1px outline or `CHAIN_APPROX_NONE` contours),
-  fix it at the source, and log what the repair changed.
+- **Invalid geometry** (vector outputs only; rasters come from the mask). On
+  Ettrial, 44 of 155 contour rings self-intersect on their own: land
+  touching itself through a 1px neck or corner, traced through the pinch
+  point. `buffer(0)` repairs them silently and can change the shape. Try
+  polygonizing the mask with `rasterio.features.shapes` (valid polygons with
+  holes, no contour tree), checked against `tests/test_extract.py`.
 
 ## edits
 
@@ -105,9 +103,10 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## tests
 
-- Only preprocessing has a first test (`test_preprocess.py`). Start with small synthetic masks: an
-  island, an island with a lake, an island in a lake in an island. They cover
-  parity, holes and rasterization in seconds.
+- Covered: preprocessing on a synthetic drawing (`test_preprocess.py`);
+  rasters and polygon sets on synthetic masks (`test_extract.py`); the
+  output layout end to end (`test_world.py`). Not yet: preprocessing on a
+  real scanned sketch (blur, contrast, closing, spur pruning paths).
 
 ## ideas
 

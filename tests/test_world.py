@@ -422,9 +422,15 @@ class TestCommands:
         img[5, 5] = 200
         (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(root / "sources" / "sketches" / "sketch_1.png"), img)
+        out = root / "generated" / "extract-sketch"
         result = self.invoke("extract-all", "--world", "ettrial")
         assert result.exit_code == 0, result.output
-        out = root / "generated" / "extract-sketch"
+        assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
+            "masks/sketch_1_land.png", "masks/sketch_1_outline.png",
+            "rasters/base_class.tif", "rasters/climate_class.tif", "rasters/terrain_class.tif",
+        ]
+        result = self.invoke("extract-all", "--world", "ettrial", "--vectors")
+        assert result.exit_code == 0, result.output
         files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
         assert files == [
             "masks/sketch_1_land.png", "masks/sketch_1_outline.png",
@@ -434,7 +440,7 @@ class TestCommands:
             "vectors/odd.geojson",
         ]
         assert not [p for p in (root / "generated").iterdir() if p.is_file()]    # nothing loose in generated/
-        again = self.invoke("extract-all", "--world", "ettrial")                 # a second run overwrites
+        again = self.invoke("extract-all", "--world", "ettrial", "--vectors")    # a second run overwrites
         assert again.exit_code == 0 and sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == files
 
     def test_extract_all_without_outputs_writes_nothing(self, tmp_path):

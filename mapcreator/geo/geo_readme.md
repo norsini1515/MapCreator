@@ -7,8 +7,8 @@ The world grid and geodata I/O, shared by every stage.
 | File            | Purpose |
 |-----------------|---------|
 | `transform.py`  | pixel-to-world affine transforms: `pixel_affine`, `affine_from_meta(cfg)`, `apply_affine_to_gdf` |
-| `rasters.py`    | rasterize classed polygons into a colormapped GeoTIFF: `build_class_raster(gdf, out_path, ...)` |
-| `gdf_tools.py`  | GeoDataFrame helpers: `to_gdf`, `merge_gdfs` |
+| `rasters.py`    | class rasters on disk: `write_class_raster` (paletted GeoTIFF, used by extract and the edit commands), `read_class_raster`, `palette`, `value_counts` |
+| `gdf_tools.py`  | GeoDataFrame helpers: `to_gdf`, `merge_gdfs`, `dissolve` (merge by a column: provinces into states) |
 | `exporters.py`  | write GeoDataFrames to GeoJSON: `export_gdf`, `export_gdfs` |
 
 ## The world grid

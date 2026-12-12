@@ -57,26 +57,30 @@ class ClassRegistry:
                 f"Schema={available_sechema}. IDs in section={available_ids}"
             ) from exc
     
-    def get_colors(self, schema: str, role:str|None=None) -> Dict[str, str]:
-        '''
-        return the defines for a given schema
-        if role provided return defines within schema+role
-        '''
+    def schema(self, schema: str) -> Mapping[int, ClassDef]:
+        """A schema's classes (id -> ClassDef); an unknown schema fails, listing the known ones."""
         if schema not in self.defines:
-            available_schemas = sorted(self.defines)
-            raise KeyError(
-                f"Missing schema='{schema}' in registry. Available schemas={available_schemas}."
-            )
-        
-        print(schema, self.defines[schema])
-        filtered_defines = {}
-        for id, classdef in self.defines[schema].items():
-            #role not available on classdef, skip to next one
-            if role is not None and classdef.role != role:
-                continue
-            
-            filtered_defines[classdef.name] = classdef.color
-        return filtered_defines
+            raise KeyError(f"Unknown schema {schema!r}. Schemas: {sorted(self.defines)}")
+        return self.defines[schema]
+
+    def colors(self, schema: str) -> dict[int, str]:
+        """Class id -> hex color for a schema's real classes (the default entry, id -1, is left out)."""
+        return {cid: d.color for cid, d in self.schema(schema).items() if cid != DEFAULT_CLASS_ID}
+
+    def class_id(self, schema: str, name_or_id: str | int) -> int:
+        """
+        The id of a class given its name (any case) or id ("Mountain", "10", 10).
+        Fails, listing the schema's classes, if there is no such class.
+        """
+        classes = {cid: d for cid, d in self.schema(schema).items() if cid != DEFAULT_CLASS_ID}
+        text = str(name_or_id).strip()
+        if text.lstrip("-").isdigit() and int(text) in classes:
+            return int(text)
+        for cid, d in classes.items():
+            if d.name.lower() == text.lower():
+                return cid
+        known = ", ".join(f"{cid}={d.name}" for cid, d in sorted(classes.items()))
+        raise KeyError(f"No class {name_or_id!r} in schema {schema!r}. Classes: {known}")
 
     def get_roles(self, schema: str, role:str|None=None) -> Dict[int, str]:
         """Return a mapping of class_id to role for all classes in the given schema."""
@@ -137,8 +141,6 @@ class RunSchemeConfig:
             f"Falling back to DEFAULT_CLASS_ID={DEFAULT_CLASS_ID}."
         )
         return DEFAULT_CLASS_ID
-    def get_sections(self) -> list[str]:
-        return list(self.run_scheme.keys())
     
 @dataclass(frozen=True)
 class ClassConfig:
@@ -154,9 +156,6 @@ class ClassConfig:
         """Return all section names defined in the run scheme config."""
         return list(self.scheme.run_scheme.keys())
 
-    def get_registry_sections(self) -> list[str]:
-        """Return all section names defined in the class registry config."""
-        return list(self.registry.defines.keys())
     
     def validate(self) -> None:
         """Validate that all IDs in the run scheme exist in the registry."""

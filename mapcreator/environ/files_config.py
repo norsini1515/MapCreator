@@ -59,7 +59,7 @@ class Transferable:
 
         raster = files.deliverables.class_raster
         raster.format_filename(schema="terrain")
-        build_class_raster(..., out_path=raster.target_path)
+        write_class_raster(raster.target_path, array, ...)
         raster.produced(raster.target_path)
 
         raster.path        # .../generated/rasters/terrain_class_map.tif

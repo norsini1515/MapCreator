@@ -7,9 +7,12 @@ class rasters; it grows into the edit-layer system.
 
 | File         | Purpose |
 |--------------|---------|
-| `reclass.py` | `apply_palette_from_yaml(raster, config, section)`: rewrite a class raster's colormap in place. `burn_polygons_into_class_raster(raster, polygons, label, ...)`: burn polygons into a class raster as a class label or ID. `palette_config_from_registry(registry)`: the class registry in the `classes`/`colors` shape both read |
+| `reclass.py` | `recolor(raster, registry, schema)`: rewrite a class raster's palette from the registry, in place. `paint(raster, polygons, registry, schema, class_name_or_id, output=, overwrite=)`: paint polygons into a class raster as one class |
 
-Both back the `mapc recolor` and `mapc paint` commands.
+Both back the `mapc recolor` and `mapc paint` commands, and read only the
+world's class registry: to change classes or colors, edit
+`definitions/class_registry.yml`. Rasters are written with
+`geo.rasters.write_class_raster`, the same writer extract uses.
 
 ## Where this is going
 
@@ -26,7 +29,8 @@ generated + edits:
 
 ## What to know before jumping in
 
-- `paint` and `recolor` change the raster in place (or write `_edited.tif`),
-  the opposite of the edit-layer model.
+- `paint` and `recolor` are stopgaps, kept simple on purpose: `recolor`
+  changes the raster in place, `paint` writes `<name>_edited.tif` unless
+  `--overwrite`. Both get reassessed when edit layers are built.
 
 Open work: [TODOS.md, edits](../../TODOS.md#edits).

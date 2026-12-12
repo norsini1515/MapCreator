@@ -13,6 +13,15 @@ def to_gdf(polygons, metadata=None, crs="EPSG:3857"):
     gdf["id"] = gdf.index
     return gdf
 
+def dissolve(gdf: gpd.GeoDataFrame, by: str | list[str]) -> gpd.GeoDataFrame:
+    """
+    Merge the geometries that share a value in `by` into one row each (for
+    example provinces into states, states into regions). Other columns keep
+    the first row's value.
+    """
+    return gdf.dissolve(by=by, as_index=False)
+
+
 def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame]) -> gpd.GeoDataFrame:
     """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS."""
 

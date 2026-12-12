@@ -70,12 +70,13 @@ def log_written(files: dict[str, Path]) -> None:
 @app.command("extract-all")
 def extract_all(
     inputs: str = inputs_option(STAGE),
+    vectors: bool = typer.Option(False, "--vectors", help="Also write the even/odd and labeled polygons (GeoJSON)."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Resolve the run, log it, and exit."),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
-    """Extract everything from the sketch: land mask, vectors and class rasters."""
+    """The land mask and a class raster per schema; with --vectors, the polygons too."""
     p = start_run(inputs, "extract-all", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
 
@@ -84,7 +85,7 @@ def extract_all(
             logger.info(f"{k}: {v}")
         raise typer.Exit()
 
-    log_written(tracing_pipeline.extract_all(image=tracing_cfg.image, tracing_cfg=tracing_cfg))
+    log_written(tracing_pipeline.extract_all(tracing_cfg.image, tracing_cfg, vectors=vectors))
     logger.success(f"Extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
 
 
@@ -95,42 +96,35 @@ def extract_image(
     save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
-    """Preprocess the sketch into an outline and a filled land mask (PNGs)."""
+    """Preprocess the sketch into its outline and land mask (PNGs)."""
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
 
-    land_mask = tracing_pipeline.extract_image(image=tracing_cfg.image, tracing_cfg=tracing_cfg)
-    out = tracing_cfg.outputs
-    log_written({k: v for k, v in {"outline": out.outline, "land_mask": out.land_mask}.items() if v.is_file()})
-    logger.info(f"Land mask shape: {land_mask.shape}")
+    tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
+    log_written(tracing_pipeline.written_masks(tracing_cfg))
     logger.success("Image extraction completed successfully!")
 
 
 @app.command("extract-vector")
 def extract_vector(
     inputs: str = inputs_option(STAGE),
-    build_labels: bool = typer.Option(False, "--build-labels", help="Also build labeled vectors from the class registry."),
+    build_labels: bool = typer.Option(False, "--build-labels", help="Also write the polygons labeled per schema."),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
-    """Extract only vector products (land, waterbody, merged polygons)."""
+    """The land mask and its even/odd polygons; with --build-labels, labeled per schema too."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
-    out = tracing_cfg.outputs
 
-    even_gdf, odd_gdf = tracing_pipeline.extract_vectors(img=tracing_cfg.image, tracing_cfg=tracing_cfg)
-    written = {"even_vectors": out.even_vectors, "odd_vectors": out.odd_vectors}
-
+    mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
+    written = tracing_pipeline.written_masks(tracing_cfg)
+    even, odd = tracing_pipeline.polygon_sets(mask, tracing_cfg)
+    written.update(tracing_pipeline.write_polygon_sets(even, odd, tracing_cfg))
     if build_labels:
-        logger.process_step("Building vector labels from class registry...")
-        merged_vector_gdfs = tracing_pipeline.label_and_merge_by_section(
-            tracing_cfg=tracing_cfg,
-            even_base_gdf=even_gdf,
-            odd_base_gdf=odd_gdf,
-        )
-        labeled = tracing_pipeline.write_labeled_vectors(merged_vector_gdfs, tracing_cfg)
-        written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
+        labeled = tracing_pipeline.labeled_vectors(even, odd, tracing_cfg)
+        written.update({f"{schema}_vectors": path
+                        for schema, path in tracing_pipeline.write_labeled_vectors(labeled, tracing_cfg).items()})
 
     log_written(written)
     logger.success(f"Vector extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
@@ -143,10 +137,14 @@ def extract_raster(
     save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
-    """Extract only class rasters (base/terrain/climate) from the sketch."""
+    """The land mask and a class raster per schema (base, terrain, climate)."""
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
 
-    rasters = tracing_pipeline.extract_rasters(source=tracing_cfg.image, tracing_cfg=tracing_cfg)
-    log_written({f"{schema}_raster": path for schema, path in rasters.items()})
+    mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
+    written = tracing_pipeline.written_masks(tracing_cfg)
+    rasters = tracing_pipeline.write_class_rasters(tracing_pipeline.class_rasters(mask, tracing_cfg), tracing_cfg)
+    written.update({f"{schema}_raster": path for schema, path in rasters.items()})
+
+    log_written(written)
     logger.success(f"Raster extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")

@@ -1,26 +1,30 @@
 """
 mapcreator/extract/sketch/workflow.py
 
-Sketch extraction: a hand-drawn outline image -> land mask -> polygons ->
-class rasters.
+Sketch extraction. A black-and-white sketch holds two regions: inside and
+outside its outlines (land and water, plug and hole, even and odd). Everything
+is built from that one land mask:
 
-1. extract_image    sketch -> 1px outline -> filled land mask (preprocess)
-2. extract_vectors  land mask -> contour tree -> even/odd polygon sets
-                    (even depth: land shells, odd: water; see vectorize/)
-3. label_and_merge_by_section
-                    per schema (base, terrain, climate), the run scheme turns
-                    even/odd into classes; label and merge both sets
-4. extract_rasters  rasterize each schema's polygons into a class raster
+    sketch --land_mask--> mask --class_rasters--> one class raster per schema
+                                \\--polygon_sets--> even/odd polygons
+                                                  \\--labeled_vectors--> per schema
 
-extract_all runs 1 to 4. Every output path comes from the stage's
-deliverables (stages/extract_sketch.yml), carried as ExtractConfig.outputs;
-with outputs=None nothing is written. Each run overwrites the last.
+- land_mask        preprocess the sketch into a boolean mask (True: land)
+- class_rasters    per schema (base, terrain, climate), the run scheme picks
+                   the class for each region: land -> its even id, water ->
+                   its odd id. A lookup on the mask, so it is exact.
+- polygon_sets     the mask as polygons, split by nesting depth: even depth
+                   (land shells, holes for lakes) and odd depth (water)
+- labeled_vectors  the even/odd polygons with each schema's classes attached
+
+Computing and writing are separate: each write_* function writes to the
+stage's deliverables (ExtractConfig.outputs) and returns what it wrote, or
+nothing when outputs is None. Each run overwrites the last.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Tuple, Union
 
 import geopandas as gpd
 import numpy as np
@@ -30,266 +34,200 @@ from mapcreator.config.models import ClassConfig, ClassDef, ExtractConfig, read_
 from mapcreator.extract.sketch.image_utils import detect_dimensions
 from mapcreator.geo.exporters import export_gdf
 from mapcreator.geo.gdf_tools import merge_gdfs
-from mapcreator.geo.rasters import build_class_raster
+from mapcreator.geo.rasters import write_class_raster
 from mapcreator.geo.transform import affine_from_meta
+from mapcreator.utils.errors import fail
 from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygons_to_gdf
 from .preprocess import process_image
 
 logger = log.getLogger(__name__)
 
 
-def extract_image(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
-    """Preprocess a hand-drawn sketch into a boolean land mask.
+# -- the land mask ---------------------------------------------------------------
 
-    Writes the outline and the filled land mask to `tracing_cfg.outputs`
-    (outline, land_mask) when it is set, and the step images when
-    `save_steps` is on. If `image_shape` is missing it is detected and stored
-    on `tracing_cfg`.
-
-    Returns the land mask: True is land, False is water.
+def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
     """
-    logger.process_step(f"Extracting land mask image from {image.name}...")
+    Preprocess a sketch into its land mask (True: land, False: water).
+
+    Writes the outline and the mask to the `outline` and `land_mask` outputs
+    when outputs are set, and the step images when save_steps is on. Sets
+    `tracing_cfg.image_shape` from the image if it isn't set.
+    """
+    logger.process_step(f"Extracting the land mask from {image.name}")
     outputs = tracing_cfg.outputs
-    if outputs is None:
-        logger.debug("No outputs set; the masks are not written.")
-
     if tracing_cfg.image_shape is None:
-        logger.info("Dimensions not found in config; detecting from image...")
         tracing_cfg.image_shape = detect_dimensions(image)
+        logger.debug(f"Image size: {tracing_cfg.image_shape}")
 
-    land_mask, _ = process_image(
+    mask, _ = process_image(
         src_path=image,
         out_path=outputs.outline if outputs else None,
         land_path=outputs.land_mask if outputs else None,
         steps_dir=tracing_cfg.steps_dir(),
         output_file=outputs is not None,
     )
-    return land_mask
+    logger.debug(f"Land mask: {mask.shape[1]}x{mask.shape[0]}, {float(mask.mean()):.1%} land")
+    return mask
 
 
-def extract_vectors(
-    img: Union[np.ndarray, Path],
+def match_shape(mask: np.ndarray, tracing_cfg: ExtractConfig) -> None:
+    """Set image_shape (width, height) from the mask if unset; fail if it disagrees with the mask."""
+    shape = (mask.shape[1], mask.shape[0])
+    if tracing_cfg.image_shape is None:
+        tracing_cfg.image_shape = shape
+    elif tuple(tracing_cfg.image_shape) != shape:
+        fail(logger, f"Mask is {shape[0]}x{shape[1]} but image_shape is {tracing_cfg.image_shape}.", ValueError)
+
+
+# -- class rasters ---------------------------------------------------------------
+
+def region_classes(tracing_cfg: ExtractConfig, class_config: ClassConfig | None = None) -> dict[str, tuple[int, int]]:
+    """
+    Per schema, the class id for each region: {schema: (land_id, water_id)}.
+    Land is the run scheme's even entry, water its odd entry. (add_parity only
+    changes the vectors' parity column; see TODOS.md, config.)
+    """
+    cc = class_config or read_class_resolver_from_extract(tracing_cfg)
+    classes: dict[str, tuple[int, int]] = {}
+    for schema in cc.get_run_scheme_sections():
+        land_id, land_def = cc.resolve(section=schema, parity="even")
+        water_id, water_def = cc.resolve(section=schema, parity="odd")
+        logger.debug(f"[{schema}] land -> {land_id} ({land_def.name}), water -> {water_id} ({water_def.name})")
+        for cid in (land_id, water_id):
+            if not 0 <= cid <= 255:
+                fail(logger, f"[{schema}] class id {cid} doesn't fit a class raster (0-255).", ValueError)
+        classes[schema] = (land_id, water_id)
+    return classes
+
+
+def class_rasters(
+    mask: np.ndarray,
     tracing_cfg: ExtractConfig,
-) -> Tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
-    """Extract the even and odd polygon sets from a sketch or a land mask.
-
-    img : a land mask (True/1 is land), or the sketch's path, in which case
-          extract_image() builds the mask first (and writes its outputs).
-
-    Returns (even_gdf, odd_gdf) in the world CRS. Each gets a ``parity``
-    column ("even"/"odd", or "none" when add_parity is off). Both are written
-    to ``tracing_cfg.outputs`` (even_vectors, odd_vectors) when it is set.
-
-    Raises ValueError if either set comes out empty.
-    """
-    if isinstance(img, Path):
-        logger.process_step(f"Extracting vectors from {img.name}...")
-        bin_img = extract_image(img, tracing_cfg)
-    else:
-        logger.process_step("Extracting vectors from a land mask array...")
-        bin_img = img
-
-    logger.process_step("Extracting even and odd contours from the land mask...")
-    even_polys, odd_polys = extract_polygons_from_binary(bin_img=bin_img, tracing_cfg=tracing_cfg)
-    if not even_polys or not odd_polys:
-        raise ValueError("No even (land) or odd (water) polygons extracted; check input image and preprocessing settings.")
-    logger.debug(f"Polygons: even={len(even_polys)} odd={len(odd_polys)}")
-
-    affine_val = affine_from_meta(tracing_cfg)
-    even_gdf = polygons_to_gdf(even_polys, crs=tracing_cfg.crs, affine_val=affine_val)
-    odd_gdf = polygons_to_gdf(odd_polys, crs=tracing_cfg.crs, affine_val=affine_val)
-    even_gdf["parity"] = "even" if tracing_cfg.add_parity else "none"
-    odd_gdf["parity"] = "odd" if tracing_cfg.add_parity else "none"
-    logger.success("Constructed GeoDataFrames from polygons.")
-
-    if tracing_cfg.outputs is not None:
-        export_gdf(even_gdf, tracing_cfg.outputs.even_vectors)
-        export_gdf(odd_gdf, tracing_cfg.outputs.odd_vectors)
-    return even_gdf, odd_gdf
+    class_config: ClassConfig | None = None,
+) -> dict[str, np.ndarray]:
+    """One class raster per schema: each land pixel gets the schema's land id, each water pixel its water id."""
+    match_shape(mask, tracing_cfg)
+    return {
+        schema: np.where(mask, land_id, water_id).astype(np.uint8)
+        for schema, (land_id, water_id) in region_classes(tracing_cfg, class_config).items()
+    }
 
 
-def label_vectors(
-        gdf: gpd.GeoDataFrame,
-        class_def: ClassDef,
-    ) -> gpd.GeoDataFrame:
-    """Attach class metadata columns to a vector layer.
-
-    This is a lightweight helper that takes a GeoDataFrame and a dictionary of
-    attribute definitions (for example, land/water class tags) and returns a
-    copy with those attributes applied as columns.
-
-    Parameters
-    ----------
-    gdf
-        Input GeoDataFrame whose geometries should be labeled.
-    class_def
-        Definition of attributes to assign to every row in the
-        output GeoDataFrame. Common keys include ``"class"`` and other
-        semantic tags used downstream.
-
-    Returns
-    -------
-    GeoDataFrame
-        A copy of ``gdf`` with one column per key in ``class_def`` and the
-        corresponding constant values applied to all features.
-    """
-    classified_gdf = gdf.copy()
-    for key, value in class_def.__dict__.items():
-        classified_gdf[key] = value
-    logger.debug(f"Labeled {len(classified_gdf)} geometries: {class_def.__dict__}")
-    return classified_gdf
-
-def label_and_merge_by_section(
-        tracing_cfg: ExtractConfig,
-        class_config: ClassConfig|None = None,
-        *,
-        even_base_gdf: gpd.GeoDataFrame,
-        odd_base_gdf: gpd.GeoDataFrame,
-    ) -> dict[str, gpd.GeoDataFrame]:
-
-    merged_vector_gdfs: dict[str, gpd.GeoDataFrame] = {}
-
-    if class_config is None:
-        class_config = read_class_resolver_from_extract(tracing_cfg) 
-    
-    for section_classification in class_config.get_run_scheme_sections():
-        even_parity = "even" if tracing_cfg.add_parity else "none"
-        odd_parity = "odd" if tracing_cfg.add_parity else "none"
-        
-        even_id, even_def = class_config.resolve(section=section_classification, parity=even_parity)
-        odd_id, odd_def = class_config.resolve(section=section_classification, parity=odd_parity)
-        
-        logger.debug(
-            f"[{section_classification}] even -> {even_id} ({even_def.name}), "
-            f"odd -> {odd_id} ({odd_def.name})"
-        )
-
-        even_gdf = label_vectors(even_base_gdf.copy(), even_def)
-        odd_gdf = label_vectors(odd_base_gdf.copy(), odd_def)
-
-        merged_vector_gdfs[section_classification] = merge_gdfs([even_gdf, odd_gdf])
-    
-    return merged_vector_gdfs
-
-# --- Vector portion of the pipeline is done ---#
-
-# --- Raster portion of the pipeline --- #
-
-
-def write_labeled_vectors(merged: dict[str, gpd.GeoDataFrame], tracing_cfg: ExtractConfig) -> dict[str, Path]:
-    """Write each schema's labeled polygons to its labeled_vectors path; {} when outputs is None."""
-    if tracing_cfg.outputs is None:
-        return {}
-    return {schema: export_gdf(gdf, tracing_cfg.outputs.labeled_vectors(schema)) for schema, gdf in merged.items()}
-
-
-def extract_rasters(
-    *,
-    source: Union[gpd.GeoDataFrame, Path, dict[str, gpd.GeoDataFrame]],
+def write_class_rasters(
+    rasters: dict[str, np.ndarray],
     tracing_cfg: ExtractConfig,
     class_config: ClassConfig | None = None,
 ) -> dict[str, Path]:
-    """Build one class raster per schema (base, terrain, climate, ...).
-
-    source : the sketch's path (vectors are extracted and labeled first, and
-             written along the way), labeled per-schema frames, or one frame
-             (rasterized as "base").
-
-    Rasters go to ``tracing_cfg.outputs.class_raster(schema)``. Returns
-    {schema: path written}; {} when outputs is None (rasters are still built
-    and their value counts logged).
-    """
-    if class_config is None:
-        class_config = read_class_resolver_from_extract(tracing_cfg)
-
-    if isinstance(source, Path):
-        logger.process_step(f"Starting raster extraction from image {source.name}...")
-        even_base_gdf, odd_base_gdf = extract_vectors(img=source, tracing_cfg=tracing_cfg)
-        merged_vector_gdfs = label_and_merge_by_section(
-            tracing_cfg=tracing_cfg,
-            class_config=class_config,
-            even_base_gdf=even_base_gdf,
-            odd_base_gdf=odd_base_gdf,
-        )
-    elif isinstance(source, dict):
-        logger.debug(f"Rasterizing {len(source)} given per-section GeoDataFrames: {sorted(source)}")
-        merged_vector_gdfs = {k: v.copy() for k, v in source.items()}
-    elif isinstance(source, gpd.GeoDataFrame):
-        merged_vector_gdfs = {"base": source.copy()}
-    else:
-        raise ValueError("source must be Path, GeoDataFrame, or dict[str, GeoDataFrame].")
-
-    if tracing_cfg.image_shape is None:
-        raise ValueError("tracing_cfg.image_shape is required to build rasters")
-    width, height = tracing_cfg.image_shape
-
-    raster_paths: dict[str, Path] = {}
-    logger.process_step("Building class rasters...")
-    for section_name, merged_gdf in merged_vector_gdfs.items():
-        try:
-            id_to_def = class_config.registry.defines[section_name]
-        except KeyError:
-            raise ValueError(f"Section '{section_name}' not found in class registry. "
-                             f"Available: {class_config.get_registry_sections()}")
-        class_mapping = {ddef.name: cid for cid, ddef in id_to_def.items()}
-        color_mapping = {cid: ddef.color for cid, ddef in id_to_def.items()}
-        logger.debug(f"[{section_name}] class_mapping={class_mapping}")
-        logger.debug(f"[{section_name}] color_mapping={color_mapping}")
-
-        out_path = tracing_cfg.outputs.class_raster(section_name) if tracing_cfg.outputs else None
-        written = build_class_raster(
-            merged_gdf,
-            out_path,
-            width=width,
-            height=height,
-            extent={
-                "xmin": tracing_cfg.xmin,
-                "ymin": tracing_cfg.ymin,
-                "xmax": tracing_cfg.xmax,
-                "ymax": tracing_cfg.ymax,
-            },
+    """Write each schema's raster to its `class_raster` output, with the schema's colors; {} without outputs."""
+    if tracing_cfg.outputs is None:
+        return {}
+    cc = class_config or read_class_resolver_from_extract(tracing_cfg)
+    transform = affine_from_meta(tracing_cfg)
+    return {
+        schema: write_class_raster(
+            tracing_cfg.outputs.class_raster(schema),
+            array,
             crs=tracing_cfg.crs,
-            class_mapping=class_mapping,
-            color_mapping=color_mapping,
-            section=section_name,
-            class_col="name",
+            transform=transform,
+            colors=cc.registry.colors(schema),
         )
-        if written is not None:
-            raster_paths[section_name] = written
-    return raster_paths
+        for schema, array in rasters.items()
+    }
 
 
-def extract_all(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
-    """Run the whole flow on a sketch and write every output.
+# -- vectors ---------------------------------------------------------------------
 
-    Writes the masks, the even/odd vectors, the labeled vectors per schema
-    and the class rasters per schema to ``tracing_cfg.outputs`` (nothing when
-    it is None). Returns every file written, keyed by what it is
-    ("outline", "even_vectors", "terrain_vectors", "terrain_raster", ...).
+def polygon_sets(mask: np.ndarray, tracing_cfg: ExtractConfig) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
     """
-    logger.process_step(f"Starting full extraction pipeline for {image.name}...")
-    even_base_gdf, odd_base_gdf = extract_vectors(img=image, tracing_cfg=tracing_cfg)
+    The mask as polygons in world coordinates: (even, odd). Even-depth
+    polygons are land (with lakes as holes), odd-depth ones water (with an
+    extent polygon for the open water when compute_extent_polygons is on).
+    Each gets a `parity` column ("even"/"odd", or "none" with add_parity off).
 
-    class_config = read_class_resolver_from_extract(tracing_cfg)
-    logger.debug(f"Run scheme sections: {class_config.get_run_scheme_sections()}")
-    logger.process_step("Labeling and merging vectors per section...")
-    merged_vector_gdfs = label_and_merge_by_section(
-        tracing_cfg=tracing_cfg,
-        class_config=class_config,
-        even_base_gdf=even_base_gdf,
-        odd_base_gdf=odd_base_gdf,
-    )
-    labeled = write_labeled_vectors(merged_vector_gdfs, tracing_cfg)
+    Raises ValueError if either set comes out empty.
+    """
+    logger.process_step("Extracting even and odd polygons from the land mask")
+    match_shape(mask, tracing_cfg)
+    even_polys, odd_polys = extract_polygons_from_binary(bin_img=mask, tracing_cfg=tracing_cfg)
+    if not even_polys or not odd_polys:
+        raise ValueError("No even (land) or odd (water) polygons extracted; check the image and preprocessing settings.")
 
-    logger.process_step("Rasterizing per section...")
-    rasters = extract_rasters(source=merged_vector_gdfs, tracing_cfg=tracing_cfg, class_config=class_config)
+    affine_val = affine_from_meta(tracing_cfg)
+    even = polygons_to_gdf(even_polys, crs=tracing_cfg.crs, affine_val=affine_val)
+    odd = polygons_to_gdf(odd_polys, crs=tracing_cfg.crs, affine_val=affine_val)
+    even["parity"] = "even" if tracing_cfg.add_parity else "none"
+    odd["parity"] = "odd" if tracing_cfg.add_parity else "none"
+    logger.debug(f"Polygons: even={len(even)} odd={len(odd)}")
+    return even, odd
 
-    written: dict[str, Path] = {}
+
+def write_polygon_sets(even: gpd.GeoDataFrame, odd: gpd.GeoDataFrame, tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """Write the even/odd polygons to their outputs; {} without outputs."""
     out = tracing_cfg.outputs
-    if out is not None:
-        written.update({"outline": out.outline, "land_mask": out.land_mask,
-                        "even_vectors": out.even_vectors, "odd_vectors": out.odd_vectors})
-        written = {k: v for k, v in written.items() if v.is_file()}
-    written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
+    if out is None:
+        return {}
+    return {"even_vectors": export_gdf(even, out.even_vectors), "odd_vectors": export_gdf(odd, out.odd_vectors)}
+
+
+def label_vectors(gdf: gpd.GeoDataFrame, class_def: ClassDef) -> gpd.GeoDataFrame:
+    """A copy of `gdf` with one column per ClassDef field (name, color, role, ...)."""
+    labeled = gdf.copy()
+    for key, value in class_def.__dict__.items():
+        labeled[key] = value
+    return labeled
+
+
+def labeled_vectors(
+    even: gpd.GeoDataFrame,
+    odd: gpd.GeoDataFrame,
+    tracing_cfg: ExtractConfig,
+    class_config: ClassConfig | None = None,
+) -> dict[str, gpd.GeoDataFrame]:
+    """Per schema, the even and odd polygons with that schema's land/water classes attached, in one frame."""
+    cc = class_config or read_class_resolver_from_extract(tracing_cfg)
+    labeled: dict[str, gpd.GeoDataFrame] = {}
+    for schema, (land_id, water_id) in region_classes(tracing_cfg, cc).items():
+        labeled[schema] = merge_gdfs([
+            label_vectors(even, cc.registry.get(schema, land_id)),
+            label_vectors(odd, cc.registry.get(schema, water_id)),
+        ])
+    return labeled
+
+
+def write_labeled_vectors(labeled: dict[str, gpd.GeoDataFrame], tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """Write each schema's labeled polygons to its `labeled_vectors` output; {} without outputs."""
+    if tracing_cfg.outputs is None:
+        return {}
+    return {schema: export_gdf(gdf, tracing_cfg.outputs.labeled_vectors(schema)) for schema, gdf in labeled.items()}
+
+
+# -- the whole run ---------------------------------------------------------------
+
+def written_masks(tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """The mask files land_mask() wrote (a black-and-white sketch has no outline)."""
+    out = tracing_cfg.outputs
+    if out is None:
+        return {}
+    return {k: v for k, v in {"outline": out.outline, "land_mask": out.land_mask}.items() if v.is_file()}
+
+
+def extract_all(image: Path, tracing_cfg: ExtractConfig, *, vectors: bool = False) -> dict[str, Path]:
+    """
+    The land mask and the class rasters; with `vectors`, also the even/odd
+    and labeled polygons. Returns every file written, keyed by what it is
+    ("land_mask", "terrain_raster", "even_vectors", "terrain_vectors", ...).
+    """
+    cc = read_class_resolver_from_extract(tracing_cfg)
+    mask = land_mask(image, tracing_cfg)
+    written = written_masks(tracing_cfg)
+
+    logger.process_step("Building class rasters")
+    rasters = write_class_rasters(class_rasters(mask, tracing_cfg, cc), tracing_cfg, cc)
     written.update({f"{schema}_raster": path for schema, path in rasters.items()})
+
+    if vectors:
+        even, odd = polygon_sets(mask, tracing_cfg)
+        written.update(write_polygon_sets(even, odd, tracing_cfg))
+        labeled = write_labeled_vectors(labeled_vectors(even, odd, tracing_cfg, cc), tracing_cfg)
+        written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
     return written

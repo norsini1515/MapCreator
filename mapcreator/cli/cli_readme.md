@@ -62,9 +62,8 @@ logger once:
 
 ## What to know before jumping in
 
-- `recolor` and `paint` take labels and colors from the class registry unless
-  `--config` points at a YAML with `classes` (label -> id) and `colors`
-  (id -> color) per schema.
+- `recolor` and `paint` take classes and colors only from the world's class
+  registry, by `--schema` (and `--class` for paint: a name or an id).
 - `start_run` first brings the world files the stage lists up to date with
   the template (copies a missing file, adds missing keys) and logs each
   change as a warning. The world's own extra keys are left alone.
