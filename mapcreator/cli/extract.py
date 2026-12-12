@@ -21,7 +21,7 @@ import typer
 
 from mapcreator import log
 from mapcreator.cli.app import app, start_run, inputs_option, VERBOSE_OPTION, WORLD_OPTION
-from mapcreator.config.models import ExtractConfig, extract_config_from_pipeline
+from mapcreator.config.models import ExtractConfig, extract_config_from_pipeline, parse_point
 from mapcreator.environ import PipelineConfig
 from mapcreator.extract.sketch import workflow as tracing_pipeline
 
@@ -37,13 +37,18 @@ def log_extract_config(tracing_cfg: ExtractConfig) -> None:
             logger.setting_config(f"  {k}: {v}")
 
 
+LAND_POINT_OPTION = typer.Option(
+    None, "--land-point",
+    help="X,Y of a pixel inside your land; if it comes out as water, report where the coastline has a gap (also: sketch.LAND_POINT).",
+)
+
 SAVE_STEPS_OPTION = typer.Option(
     False, "--save-steps",
     help="Write each preprocessing step's image to generated/extract-sketch/steps/ (also: sketch.SAVE_STEPS in tuning.yml).",
 )
 
 
-def prepare(p: PipelineConfig, *, save_steps: bool = False) -> ExtractConfig:
+def prepare(p: PipelineConfig, *, save_steps: bool = False, land_point: Optional[str] = None) -> ExtractConfig:
     """The run's ExtractConfig, logged, with its output folder in place.
 
     save_steps : --save-steps; turns step images on for this run even when the
@@ -51,6 +56,8 @@ def prepare(p: PipelineConfig, *, save_steps: bool = False) -> ExtractConfig:
     """
     tracing_cfg = extract_config_from_pipeline(p)
     tracing_cfg.save_steps = tracing_cfg.save_steps or save_steps
+    if land_point:
+        tracing_cfg.land_point = parse_point(land_point)
     log_extract_config(tracing_cfg)
     return tracing_cfg
 
@@ -74,11 +81,12 @@ def extract_all(
     dry_run: bool = typer.Option(False, "--dry-run", help="Resolve the run, log it, and exit."),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
+    land_point: Optional[str] = LAND_POINT_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and a class raster per schema; with --vectors, the polygons too."""
     p = start_run(inputs, "extract-all", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
 
     if dry_run:
         for k, v in p.describe().items():
@@ -94,11 +102,12 @@ def extract_image(
     inputs: str = inputs_option(STAGE),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
+    land_point: Optional[str] = LAND_POINT_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Preprocess the sketch into its outline and land mask (PNGs)."""
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
 
     tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     log_written(tracing_pipeline.written_masks(tracing_cfg))
@@ -111,11 +120,12 @@ def extract_vector(
     build_labels: bool = typer.Option(False, "--build-labels", help="Also write the polygons labeled per schema."),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
+    land_point: Optional[str] = LAND_POINT_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and its even/odd polygons; with --build-labels, labeled per schema too."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
 
     mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     written = tracing_pipeline.written_masks(tracing_cfg)
@@ -135,11 +145,12 @@ def extract_raster(
     inputs: str = inputs_option(STAGE),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
+    land_point: Optional[str] = LAND_POINT_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and a class raster per schema (base, terrain, climate)."""
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
 
     mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     written = tracing_pipeline.written_masks(tracing_cfg)

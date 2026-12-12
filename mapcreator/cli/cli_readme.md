@@ -70,5 +70,8 @@ logger once:
 - The extract commands take `--save-steps`: write each preprocessing step's
   image for this run, like `-v` for logging. The world's `sketch.SAVE_STEPS`
   turns it on for every run.
+- They also take `--land-point X,Y`, a pixel inside your land (or
+  `sketch.LAND_POINT` for every run): if it comes out as water, the run logs
+  where the coastline has a gap.
 - Errors before logging is configured (a bad YAML, an unknown reference) show as
   a Python traceback with the message at the bottom.

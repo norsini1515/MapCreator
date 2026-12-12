@@ -76,6 +76,11 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   Painted maps give one color per class, not alternating rings, so the
   even/odd parity model won't carry over as is.
 
+- **Land mask edge cases.** A coastline that runs off the image edge makes
+  that land touch the border, so it reads as open water. Rivers drawn as
+  double lines are water only where their lines close; how open river ends
+  meet the coast is untested on real sketches.
+
 ## vectorize
 
 - **Invalid geometry** (vector outputs only; rasters come from the mask). On

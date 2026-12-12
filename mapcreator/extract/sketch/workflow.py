@@ -63,11 +63,30 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
         src_path=image,
         out_path=outputs.outline if outputs else None,
         land_path=outputs.land_mask if outputs else None,
+        land_point=tracing_cfg.land_point,
         steps_dir=tracing_cfg.steps_dir(),
         output_file=outputs is not None,
     )
-    logger.debug(f"Land mask: {mask.shape[1]}x{mask.shape[0]}, {float(mask.mean()):.1%} land")
+    check_land_share(mask, tracing_cfg)
     return mask
+
+
+LOW_LAND_SHARE = 0.05
+
+
+def check_land_share(mask: np.ndarray, tracing_cfg: ExtractConfig) -> float:
+    """Log how much of the image is land; warn when it is so little that a coastline gap is likely."""
+    share = float(mask.mean())
+    logger.info(f"Land mask: {mask.shape[1]}x{mask.shape[0]}, {share:.1%} land")
+    if share < LOW_LAND_SHARE:
+        hint = "" if tracing_cfg.land_point else (
+            " Pass --land-point X,Y (a pixel inside your land) to find the gap,"
+        )
+        logger.warn(
+            f"Only {share:.1%} of the image is land. If you drew a large landmass, its coastline "
+            f"probably has a gap that lets the open water in.{hint} --save-steps shows the regions found."
+        )
+    return share
 
 
 def match_shape(mask: np.ndarray, tracing_cfg: ExtractConfig) -> None:

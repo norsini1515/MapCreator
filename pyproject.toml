@@ -24,6 +24,7 @@ dependencies = [
   "ruamel.yaml>=0.18", # <-- world settings: edits keep comments
   "rasterio>=1.3",    # <-- raster init
   "affine>=2.4",      # <-- pixel->world transform
+  "scipy",            # <-- land mask: region parity
 ]
 
 [project.optional-dependencies]

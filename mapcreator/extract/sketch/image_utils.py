@@ -76,7 +76,7 @@ def is_binary_image(img: np.ndarray, *, tol: int = 3, mid_fraction_max: float = 
         arr = img
 
     vals = np.unique(arr)
-    logger.info(f"Unique values in image for binary check: {vals}")
+    logger.debug(f"Binary check: {len(vals)} distinct grey values")
     if vals.size == 0:
         return False
 

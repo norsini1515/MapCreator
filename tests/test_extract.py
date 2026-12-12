@@ -153,3 +153,16 @@ def test_labeled_vectors_attach_each_schema_class():
     terrain = labeled["terrain"]
     assert set(terrain.loc[terrain.parity == "even", "name"]) == {"Plains"}
     assert set(terrain.loc[terrain.parity == "odd", "name"]) == {"Waterbody"}
+
+
+def test_parse_point():
+    from mapcreator.config.models import parse_point
+    assert parse_point(None) is None and parse_point("") is None
+    assert parse_point([1100, 900]) == (1100, 900) and parse_point("1100, 900") == (1100, 900)
+    with pytest.raises(ValueError, match="two numbers"):
+        parse_point("1100")
+
+
+def test_land_share_is_reported():
+    share = workflow.check_land_share(island(), config())
+    assert share == pytest.approx(island().mean())

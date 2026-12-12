@@ -14,6 +14,7 @@ pytest
 | `test_pipeline.py`    | `init_pipeline_config()` end to end with the real stage files and a temporary world; runs read only the world; missing keys and files fail; only the stage's files are checked; run values |
 | `test_preprocess.py`  | sketch preprocessing on a small synthetic drawing: step images written to a folder, named by step; none without one |
 | `test_extract.py`     | extraction on synthetic masks (island, lake, nested islet, corner-touching islands): rasters equal the mask lookup, polygon counts and holes, labels per schema |
+| `test_regions.py`     | region parity (open water, land, lake, islet), lines split between regions, a gap flooding the land and being found, `process_image` keeping lakes |
 | `test_reclass.py`     | `recolor` and `paint` read the registry; class lookup by name or id; edited copy vs overwrite |
 | `test_utils_geo.py`   | flood fill, invert, dissolve; class raster write/read and palette |
 | `test_errors.py`      | `fail()`: exception types, chaining, the log record's line |

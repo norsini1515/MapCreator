@@ -7,9 +7,38 @@ class rasters.
 
 | File             | Purpose |
 |------------------|---------|
-| `preprocess.py`  | image cleanup and centerline tracing: threshold, close gaps, skeletonize to a 1px outline, bridge endpoints, flood-fill land from the borders. Entry: `process_image(src_path, out_path, ...)` |
-| `image_utils.py` | small image helpers: flood fill, invert, binary checks, bool/uint8 conversion, `write_image`, `detect_dimensions` |
+| `preprocess.py`  | image cleanup and centerline tracing: threshold, close gaps, skeletonize to a 1px outline, bridge endpoints, then land by region parity. Entry: `process_image(src_path, out_path, ...)` |
+| `regions.py`     | land and water from the lines (region parity), and `find_leaks`: where a gap lets the open water in |
+| `image_utils.py` | small image helpers: binary checks, bool/uint8 conversion, `write_image`, `detect_dimensions` |
 | `workflow.py`    | the end-to-end sketch flow behind the `extract-*` commands |
+
+## From lines to land
+
+The lines cut the paper into regions. The regions touching the image border
+are open water; each line crossed from there flips water and land:
+
+```
+depth 0  open water      depth 2  lake
+depth 1  land            depth 3  islet in a lake
+```
+
+So lakes stay water, islets in lakes are land, and a closed double-lined
+river is a water channel. Line pixels go to the nearest region.
+
+**One gap in a coastline floods the land.** The open water gets in, the
+whole continent reads as water, and only closed rings (islands, lakes) read
+as land. Signs: the log warns that very little of the image is land.
+To find the gap, give a pixel you know is land:
+
+```
+mapc extract-image --land-point 1100,900 --save-steps
+```
+
+If it comes out as water, the log names each gap's position (and saves a
+close-up, `steps/<sketch>/leak_1_x.._y...png`). Ink it closed, or raise the
+bridging radius, and run again. Set `sketch.LAND_POINT: [1100, 900]` in the
+world's `tuning.yml` to check on every run. `steps/<sketch>/10b_regions_by_depth.png`
+shows how the regions were read (lighter is deeper).
 
 ## The workflow
 

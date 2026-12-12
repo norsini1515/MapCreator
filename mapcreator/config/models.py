@@ -255,6 +255,10 @@ class ExtractConfig:
     # write each preprocessing step's image to steps_dir() (sketch.SAVE_STEPS, --save-steps)
     save_steps: bool = False
 
+    # (x, y) of a pixel that should be land; if it is water, the gaps are reported
+    # (sketch.LAND_POINT, --land-point)
+    land_point: tuple[int, int] | None = None
+
     def steps_dir(self) -> Path | None:
         """Where step images go (the `steps` deliverable), or None when off or not writing."""
         if not self.save_steps or self.outputs is None:
@@ -385,7 +389,21 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         compute_extent_polygons=cfg.get_bool("sketch.COMPUTE_EXTENT_POLYGONS"), #serves as a parity=0 (an ocean) background for the sketch
         add_parity=cfg.get_bool("sketch.ADD_PARITY"),
         save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
+        land_point=parse_point(cfg.raw("sketch").get("LAND_POINT")),
     )
+
+
+def parse_point(value: Any) -> tuple[int, int] | None:
+    """A pixel position from config or the command line: [x, y], "x,y" or None."""
+    if value is None or value == "" or value == []:
+        return None
+    parts = value.split(",") if isinstance(value, str) else list(value)
+    if len(parts) != 2:
+        fail(logger, f"A point is two numbers, x and y (got {value!r}).", ValueError)
+    try:
+        return int(float(parts[0])), int(float(parts[1]))
+    except (TypeError, ValueError):
+        fail(logger, f"A point is two numbers, x and y (got {value!r}).", ValueError)
 
 
 def read_class_resolver_from_extract(extract: ExtractConfig) -> ClassConfig:

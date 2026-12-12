@@ -41,7 +41,11 @@ Detailed pipeline
      - Prune short spurs (`prune_spurs`, `spur_iterations`).
 8. Filling:
      - Dilate outline to seal micro‑gaps (`fill_dilate_ksize`, `fill_dilate_iter`).
-     - Flood‑fill ocean from borders on free space; land = free − ocean.
+     - Region parity (regions.py): regions touching the border are open water;
+       each line crossed flips water and land, so lakes stay water and islets
+       in lakes are land.
+     - With `land_point`, a point that should be land is checked; if it is
+       water, the gaps letting the open water in are found and logged.
 
 Key functions
 -------------
@@ -84,7 +88,8 @@ Optional dependencies and fallbacks
 - scikit‑image: morphology operations + skeletonization.
 - OpenCV contrib (`cv2.ximgproc`): thinning fallback for skeletonization.
 - SciPy: `cKDTree` for efficient endpoint bridging.
-All features gracefully fall back to core OpenCV implementations when missing.
+These fall back to core OpenCV implementations when missing. SciPy itself is
+required (region parity splits lines between regions with it).
 
 Debugging and reproducibility
 -----------------------------
@@ -127,6 +132,7 @@ import numpy as np
 from pathlib import Path
 
 from mapcreator import log
+from mapcreator.extract.sketch.regions import Leak, find_leaks, land_from_lines, leak_crop
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
 
 logger = log.getLogger(__name__)
@@ -287,50 +293,36 @@ def fill_land_from_outline(
     steps_dir: Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    From a 1px outline (True == line), produce a filled land mask (True == land).
+    From a 1px outline (True == line), the land mask (True == land), by region
+    parity (see regions.py): the regions touching the border are open water,
+    and each line crossed from there flips water and land, so lakes stay water
+    and islets in lakes are land.
+
     Steps:
-      - Optionally dilate the outline to seal micro-gaps
-      - Compute free space (not barrier)
-      - Flood-fill ocean from image border on free space
-      - Land = free space minus ocean
-    Returns (barrier_used_bool, ocean_bool, land_bool)
+      - optionally dilate the outline to seal micro-gaps (the barrier)
+      - label the regions between the lines and count lines crossed to each
+      - land = regions an odd number of lines in; lines split down the middle
+
+    Returns (barrier, depth per pixel, land).
     """
-    # 1) Ensure barriers are solid enough
     barrier = outline_bool
+    width = 1
     if dilate_ksize and dilate_iter and dilate_ksize >= 2 and dilate_iter > 0:
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (int(dilate_ksize), int(dilate_ksize)))
         barrier = cv2.dilate(bool_to_u8(barrier), k, iterations=int(dilate_iter)) > 0
-
+        width = 1 + (int(dilate_ksize) - 1) * int(dilate_iter)
     save_step("10a - Barrier For Fill (after dilation)", barrier, steps_dir)
 
-    # 2) Free space is everything that's not a barrier
-    free_u8 = np.where(barrier, 0, 255).astype(np.uint8)
-
-    # 3) Flood-fill ocean from image borders (multiple seeds)
-    h, w = free_u8.shape[:2]
-    flood = free_u8.copy()
-
-    def seed_fill(x: int, y: int) -> None:
-        if flood[y, x] != 255:
-            return
-        mask = np.zeros((h + 2, w + 2), np.uint8)
-        cv2.floodFill(flood, mask, (int(x), int(y)), 128)
-
-    # Seed points along the edges and corners
-    seeds = [
-        (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
-        (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2),
-    ]
-    for x, y in seeds:
-        seed_fill(x, y)
-
-    save_step("10b - Flooded Ocean (128)", flood, steps_dir)
-
-    ocean = flood == 128
-    land = flood == 255
-
+    land, depth = land_from_lines(barrier, reach=width + 1)
+    save_step("10b - Regions by depth", depth_preview(depth), steps_dir)
     save_step("10c - Land Mask (filled)", land, steps_dir)
-    return barrier, ocean, land
+    return barrier, depth, land
+
+
+def depth_preview(depth: np.ndarray) -> np.ndarray:
+    """A greyscale view of region depth: open water black, then lighter with each line crossed."""
+    return np.clip(depth * 60, 0, 255).astype(np.uint8)
+
 
 def trace_centerline_from_file(
     img_path: Path,
@@ -490,9 +482,18 @@ def fill_outline_mask(
     fill_dilate_ksize: int = 3,
     fill_dilate_iter: int = 1,
     steps_dir: Path | None = None,
+    land_point: tuple[int, int] | None = None,
+    source: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Fill land from a 1px skeleton outline and return the boolean mask."""
-    _, _, land_mask = fill_land_from_outline(
+    """
+    Fill land from a 1px skeleton outline and return the boolean mask.
+
+    land_point : (x, y) of a pixel that should be land. If it comes out as
+                 water, the gaps letting the open water in are found, logged
+                 with their position, and (with steps_dir) saved as crops of
+                 `source` (the sketch, greyscale).
+    """
+    barrier, _, land_mask = fill_land_from_outline(
         skel,
         dilate_ksize=int(fill_dilate_ksize),
         dilate_iter=int(fill_dilate_iter),
@@ -500,7 +501,43 @@ def fill_outline_mask(
     )
     logger.debug(f"Land mask: {float(land_mask.mean()):.1%} of pixels are land")
     save_step("10d - Final Land (computed)", land_mask, steps_dir)
+    if land_point is not None:
+        report_leaks(barrier, land_mask, land_point, source=source, steps_dir=steps_dir)
     return land_mask
+
+
+def report_leaks(
+    barrier: np.ndarray,
+    land_mask: np.ndarray,
+    land_point: tuple[int, int],
+    *,
+    source: np.ndarray | None = None,
+    steps_dir: Path | None = None,
+) -> list[Leak]:
+    """
+    Check that `land_point` (x, y) is land; if not, find and log where the
+    open water gets in. Returns the leaks found (empty when the point is land).
+    """
+    x, y = land_point
+    h, w = land_mask.shape
+    if not (0 <= x < w and 0 <= y < h):
+        logger.warn(f"Land point ({x}, {y}) is outside the image ({w}x{h}); not checked.")
+        return []
+    if land_mask[y, x]:
+        logger.info(f"Land point ({x}, {y}) is land.")
+        return []
+    leaks = find_leaks(barrier, (x, y))
+    if not leaks:
+        logger.warn(f"Land point ({x}, {y}) is water, but no gap reaches it from the border: it may sit in a lake.")
+        return []
+    for i, leak in enumerate(leaks, 1):
+        logger.warn(f"Gap {i} in the lines at x={leak.x}, y={leak.y} (about {leak.width:.0f}px wide) lets the open water in.")
+        if steps_dir is not None and source is not None:
+            path = steps_dir / f"leak_{i}_x{leak.x}_y{leak.y}.png"
+            write_image(path, leak_crop(source, leak), log=False)
+            logger.info(f"Gap {i} close-up: {path}")
+    logger.warn("Close those lines in the sketch (or raise the bridging radius) and run again.")
+    return leaks
 
 def land_output_path(out_path: Path | None, land_path: Path | None) -> Path | None:
     """Where the filled land mask goes: land_path, else beside the outline as <outline>_filled.png."""
@@ -514,6 +551,7 @@ def process_image(
         out_path: Path|None=None,
         *,
         land_path: Path | None = None,
+        land_point: tuple[int, int] | None = None,
         # Outline parameters (previously hardcoded defaults)
         contrast: float = 1.0,
         invert_lines: bool = True,
@@ -543,9 +581,11 @@ def process_image(
     Parameters mirror those of `trace_centerline_from_file` and `fill_outline_mask` so
     callers can adjust behavior without editing code.
 
-    out_path  : where to write the outline PNG (None: not written).
-    land_path : where to write the filled land mask PNG; None puts it beside
-                the outline as <outline>_filled.png.
+    out_path   : where to write the outline PNG (None: not written).
+    land_path  : where to write the filled land mask PNG; None puts it beside
+                 the outline as <outline>_filled.png.
+    land_point : (x, y) of a pixel that should be land; if it comes out as
+                 water, the gaps letting the open water in are logged.
 
     Returns
     -------
@@ -611,6 +651,8 @@ def process_image(
             fill_dilate_ksize=fill_dilate_ksize,
             fill_dilate_iter=fill_dilate_iter,
             steps_dir=steps_dir,
+            land_point=land_point,
+            source=_gray_probe,
         )
         filled_out = land_output_path(out_path, land_path)
         if output_file and filled_out is not None:
