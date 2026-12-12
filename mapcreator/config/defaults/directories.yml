@@ -14,4 +14,10 @@ dirs:
     - {name: edits,     parent: root, dir: edits}       # edit layers
     - {name: generated, parent: root, dir: generated}   # pipeline output
     - {name: logs,      parent: root, dir: logs}        # run logs
+
+
     - {name: logdir,    parent: logs, dir: "${env.PROCESS}"}   # this run's command
+
+  sources:
+    - {name: sketches, parent: world.sources, dir: sketches}
+    - {name: wonderdraft, parent: world.sources, dir: wonderdraft}
