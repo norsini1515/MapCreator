@@ -53,7 +53,7 @@ and where new ones go (`MAP_DATA`), are in `mapcreator/config/worlds.yml`;
 <world>/
   config/      every setting the world runs with (copied from the repo by `mapc initialize`)
   sources/     source art (Ettrial's sketch: baseland_*.jpg, newest by date wins)
-  edits/       edit layers
+  edits/       your hand edits (outlines/: fixed outlines, used in place of tracing)
   generated/   pipeline output
   logs/        run logs, one folder per command, one file per run
 ```

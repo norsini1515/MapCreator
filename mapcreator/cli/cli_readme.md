@@ -8,7 +8,7 @@ The `mapc` command (Typer). Run `mapc --help`, or `python -m mapcreator.cli`.
 |---------------|----------|--------------|
 | `app.py`      | `test`   | none: checks the CLI and logging |
 | `world.py`    | `initialize`, `worlds`, `use` | `config/stages/initialize.yml` (initialize) |
-| `extract.py`  | `extract-all`, `extract-image`, `extract-vector`, `extract-raster` | `config/stages/extract_sketch.yml` |
+| `extract.py`  | `extract-all`, `extract-image`, `extract-vector`, `extract-raster`, `edit-outline` | `config/stages/extract_sketch.yml` |
 | `edit.py`     | `recolor`, `paint` | `config/stages/edit.yml` |
 | `__main__.py` | (entry)  | imports the command modules so they register, then runs `app` |
 

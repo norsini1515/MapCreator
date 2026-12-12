@@ -17,3 +17,5 @@ sketch:
   CHANNEL_MAX_WIDTH: 30               # px: water no wider than this counts as a channel (wider is a lake)
   CHANNEL_MAX_GAP: 40                 # px: join when a channel's end reaches the open water along this much line
   CHANNEL_MIN_LENGTH_RATIO: 4         # a channel is at least this many times as long as wide (rounder: a lake)
+  USE_EDITED_OUTLINE: true            # use edits/outlines/<sketch>_outline.png in place of tracing when it exists
+                                      # (mapc edit-outline makes one; --trace ignores it for one run)

@@ -476,3 +476,43 @@ class TestCommands:
         assert result.exit_code == 0, result.output
         steps = root / "generated" / "extract-sketch" / "steps" / "sketch_20261212"
         assert (steps / "01_grayscale.png").is_file()
+
+
+    def test_edited_outline_replaces_tracing(self, tmp_path):
+        """A gap in the sketch floods the land; closing it in the edited outline fixes it."""
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((160, 160), 225, dtype=np.uint8)
+        cv2.circle(img, (80, 80), 50, 40, 2)
+        img[25:40, 75:86] = 225                                      # a gap in the coast
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        sketch = root / "sources" / "sketches" / "sketch_1.png"
+        cv2.imwrite(str(sketch), img)
+        masks = root / "generated" / "extract-sketch" / "masks"
+        edited = root / "edits" / "outlines" / "sketch_1_outline.png"
+
+        assert self.invoke("edit-outline").exit_code != 0             # nothing traced yet
+        assert self.invoke("extract-image").exit_code == 0
+        assert (cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean() < 0.05   # flooded
+
+        assert self.invoke("edit-outline").exit_code == 0
+        assert edited.is_file()
+        outline = cv2.imread(str(edited), 0)
+        cv2.circle(outline, (80, 30), 12, 255, -1)                    # close the gap, as in GIMP
+        cv2.imwrite(str(edited), outline)
+        import os
+        os.utime(sketch, (1, 1))                                      # the sketch is older than the edit
+
+        result = self.invoke("extract-image")
+        assert result.exit_code == 0, result.output
+        assert "Using your edited outline" in result.output and "changed after" not in result.output
+        assert (cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean() > 0.2
+
+        assert self.invoke("extract-image", "--trace").exit_code == 0  # --trace ignores the edit
+        assert (cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean() < 0.05
+        assert self.invoke("edit-outline").exit_code != 0             # won't clobber an edit
+        assert self.invoke("edit-outline", "--overwrite").exit_code == 0

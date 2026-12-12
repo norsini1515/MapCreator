@@ -181,6 +181,7 @@ class SketchOutputs:
     labeled_vectors_name: str           # template with {schema}
     class_raster_dir: Path
     class_raster_name: str              # template with {schema}
+    edited_outline: Path | None = None  # the hand-fixed outline (edits/outlines/), if the stage declares one
 
     REQUIRED = ("outline", "land_mask", "even_vectors", "odd_vectors", "labeled_vectors", "class_raster", "steps")
 
@@ -208,6 +209,7 @@ class SketchOutputs:
             t = deliverables.get(name)
             return t.location, t.filename_template.replace("{sketch}", sketch)
 
+        edited = path("edited_outline") if "edited_outline" in names else None
         labeled_dir, labeled_name = template("labeled_vectors")
         raster_dir, raster_name = template("class_raster")
         return cls(
@@ -220,6 +222,7 @@ class SketchOutputs:
             labeled_vectors_name=labeled_name,
             class_raster_dir=raster_dir,
             class_raster_name=raster_name,
+            edited_outline=edited,
         )
 
 
@@ -260,8 +263,19 @@ class ExtractConfig:
     # (sketch.LAND_POINT, --land-point)
     land_point: tuple[int, int] | None = None
 
+    # use the hand-fixed outline (outputs.edited_outline) in place of tracing when
+    # it exists (sketch.USE_EDITED_OUTLINE; --trace turns it off for one run)
+    use_edited_outline: bool = True
+
     # join pinched-shut ravines to the open water (sketch.JOIN_CHANNELS); None: off
     channels: ChannelJoin | None = None
+
+    def edited_outline(self) -> Path | None:
+        """The hand-fixed outline to use in place of tracing: set, turned on, and on disk; else None."""
+        if not self.use_edited_outline or self.outputs is None or self.outputs.edited_outline is None:
+            return None
+        path = self.outputs.edited_outline
+        return path if path.is_file() else None
 
     def steps_dir(self) -> Path | None:
         """Where step images go (the `steps` deliverable), or None when off or not writing."""
@@ -394,6 +408,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         add_parity=cfg.get_bool("sketch.ADD_PARITY"),
         save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
         land_point=parse_point(cfg.raw("sketch").get("LAND_POINT")),
+        use_edited_outline=bool(cfg.raw("sketch").get("USE_EDITED_OUTLINE", True)),
         channels=channel_rule(cfg),
     )
 

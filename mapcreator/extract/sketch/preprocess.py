@@ -130,8 +130,10 @@ import re
 import cv2
 import numpy as np
 from pathlib import Path
+from typing import Any
 
 from mapcreator import log
+from mapcreator.utils.errors import fail
 from mapcreator.extract.sketch.regions import ChannelJoin, Leak, find_leaks, land_from_lines, leak_crop
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
 
@@ -173,6 +175,30 @@ def clear_steps(steps_dir: Path | None) -> int:
     if old:
         logger.debug(f"Cleared {len(old)} step image(s) from the last run: {steps_dir}")
     return len(old)
+
+
+def read_outline(path: Path, shape: tuple[int, int]) -> np.ndarray:
+    """
+    Read a hand-fixed outline (True: line). Accepts what the pipeline writes
+    (white lines on black) and the reverse (black lines on white): lines are
+    whichever color covers less of the image. Any grey from a soft brush counts
+    as line past the midpoint. Fails when its size differs from the sketch's
+    (`shape`, rows x cols), since the outline must line up pixel for pixel.
+    """
+    img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        fail(logger, f"Could not read the edited outline: {path}", FileNotFoundError)
+    if img.shape != tuple(shape):
+        fail(logger, (
+            f"The edited outline is {img.shape[1]}x{img.shape[0]} but the sketch is {shape[1]}x{shape[0]}: {path}. "
+            "Edit the outline at its original size, or delete it (or run with --trace) to trace the sketch again."
+        ), ValueError)
+    white = img > 127
+    lines = white if white.mean() <= 0.5 else ~white
+    if lines is not white:
+        logger.debug("Edited outline has dark lines on light; reading the dark pixels as lines")
+    logger.debug(f"Edited outline: {int(lines.sum())} line pixels")
+    return lines
 
 
 def remove_small_objects_bool(mask: np.ndarray, min_size: int) -> np.ndarray:
@@ -574,6 +600,7 @@ def process_image(
         land_path: Path | None = None,
         land_point: tuple[int, int] | None = None,
         channels: ChannelJoin | None = None,
+        outline_path: Path | None = None,
         # Outline parameters (previously hardcoded defaults)
         contrast: float = 1.0,
         invert_lines: bool = True,
@@ -609,6 +636,8 @@ def process_image(
     land_point : (x, y) of a pixel that should be land; if it comes out as
                  water, the gaps letting the open water in are logged.
     channels   : join ravines whose mouth is pinched shut to the open water.
+    outline_path : a hand-fixed outline to fill in place of tracing the sketch
+                 (read_outline); the traced outline isn't rewritten.
 
     Returns
     -------
@@ -642,33 +671,21 @@ def process_image(
             filled_path = None
         return land_mask, filled_path
 
-    try:
-        outline_u8, outline = trace_centerline_from_file(
-            img_path=src_path,
-            contrast=contrast,
-            invert_lines=invert_lines,   # typical for pencil-on-paper after Otsu
-            gaussian_blur_ksize=gaussian_blur_ksize,
-            close_ksize=close_ksize,
-            pre_dilate_ksize=pre_dilate_ksize,
-            pre_dilate_iter=pre_dilate_iter,
-            bridge_endpoints_radius=bridge_endpoints_radius,
-            bridge_max_links=bridge_max_links,
-            min_stroke_pixels=min_stroke_pixels,
-            prune_spurs=prune_spurs,
-            spur_iterations=spur_iterations,
-            threshold_mode=threshold_mode,
-            manual_threshold=manual_threshold,
-            threshold_offset=threshold_offset,
-            steps_dir=steps_dir,
+    if outline_path is not None:
+        logger.info(f"Using your edited outline (tracing skipped): {outline_path}")
+        outline = read_outline(outline_path, _gray_probe.shape)
+        save_step("10 - Final Outline (edited)", outline, steps_dir)
+    else:
+        outline = trace_and_write_outline(
+            src_path, out_path, output_file=output_file, steps_dir=steps_dir,
+            contrast=contrast, invert_lines=invert_lines, gaussian_blur_ksize=gaussian_blur_ksize,
+            close_ksize=close_ksize, pre_dilate_ksize=pre_dilate_ksize, pre_dilate_iter=pre_dilate_iter,
+            bridge_endpoints_radius=bridge_endpoints_radius, bridge_max_links=bridge_max_links,
+            min_stroke_pixels=min_stroke_pixels, prune_spurs=prune_spurs, spur_iterations=spur_iterations,
+            threshold_mode=threshold_mode, manual_threshold=manual_threshold, threshold_offset=threshold_offset,
         )
-        if output_file and out_path is not None:
-            write_image(out_path, outline_u8, message="Wrote centerline outline")
-        
-    except Exception as e:
-        logger.error(f"Centerline export failed: {e}")
-        raise
 
-    #now fill land from the produced outline skeleton
+    #now fill land from the outline
     try:
         land_mask = fill_outline_mask(
             outline,
@@ -687,9 +704,30 @@ def process_image(
     except Exception as e:
         logger.error(f"Fill from outline failed: {e}")
         raise
-    
+
     logger.success("Image processing complete.")
     return land_mask, filled_path
+
+
+def trace_and_write_outline(
+        src_path: Path,
+        out_path: Path | None,
+        *,
+        output_file: bool,
+        steps_dir: Path | None,
+        **trace_params: Any,
+) -> np.ndarray:
+    """Trace the sketch's centerline outline (True: line) and write it to `out_path` when writing."""
+    try:
+        outline_u8, outline = trace_centerline_from_file(img_path=src_path, steps_dir=steps_dir, **trace_params)
+        if output_file and out_path is not None:
+            write_image(out_path, outline_u8, message="Wrote centerline outline")
+    except Exception as e:
+        logger.error(f"Centerline export failed: {e}")
+        raise
+    return outline
+
+
 
 if __name__ == "__main__":
     # Probe an image's colors: python -m mapcreator.extract.sketch.preprocess <image>

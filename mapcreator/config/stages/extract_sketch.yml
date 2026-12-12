@@ -49,3 +49,6 @@ deliverables:
   - name: steps                       # a folder of step images, with --save-steps or sketch.SAVE_STEPS
     filename: "{sketch}"
     location: "${stage.OUTPUT_DIR}/steps"
+  - name: edited_outline              # your hand-fixed outline (mapc edit-outline); used in place of tracing
+    filename: "{sketch}_outline.png"
+    location: "${dirs.world.edits}/outlines"

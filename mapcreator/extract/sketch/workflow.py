@@ -51,7 +51,9 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
 
     Writes the outline and the mask to the `outline` and `land_mask` outputs
     when outputs are set, and the step images when save_steps is on. Sets
-    `tracing_cfg.image_shape` from the image if it isn't set.
+    `tracing_cfg.image_shape` from the image if it isn't set. When the world
+    has a hand-fixed outline (tracing_cfg.edited_outline()), fills that in
+    place of tracing the sketch.
     """
     logger.process_step(f"Extracting the land mask from {image.name}")
     outputs = tracing_cfg.outputs
@@ -59,17 +61,32 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
         tracing_cfg.image_shape = detect_dimensions(image)
         logger.debug(f"Image size: {tracing_cfg.image_shape}")
 
+    edited = tracing_cfg.edited_outline()
+    if edited is not None:
+        warn_if_sketch_newer(image, edited)
     mask, _ = process_image(
         src_path=image,
         out_path=outputs.outline if outputs else None,
         land_path=outputs.land_mask if outputs else None,
         land_point=tracing_cfg.land_point,
         channels=tracing_cfg.channels,
+        outline_path=edited,
         steps_dir=tracing_cfg.steps_dir(),
         output_file=outputs is not None,
     )
     check_land_share(mask, tracing_cfg)
     return mask
+
+
+def warn_if_sketch_newer(image: Path, edited: Path) -> bool:
+    """Warn when the sketch changed after its outline was edited (the edit may be out of date)."""
+    newer = image.stat().st_mtime > edited.stat().st_mtime
+    if newer:
+        logger.warning(
+            f"{image.name} changed after you edited its outline ({edited.name}); the edit may not match it. "
+            "Run with --trace to see the new tracing, or mapc edit-outline --overwrite to start a fresh edit."
+        )
+    return newer
 
 
 LOW_LAND_SHARE = 0.05
@@ -224,11 +241,17 @@ def write_labeled_vectors(labeled: dict[str, gpd.GeoDataFrame], tracing_cfg: Ext
 # -- the whole run ---------------------------------------------------------------
 
 def written_masks(tracing_cfg: ExtractConfig) -> dict[str, Path]:
-    """The mask files land_mask() wrote (a black-and-white sketch has no outline)."""
+    """
+    The mask files land_mask() used and wrote (a black-and-white sketch has no
+    outline). With a hand-fixed outline, that is the outline listed, as read.
+    """
     out = tracing_cfg.outputs
     if out is None:
         return {}
-    return {k: v for k, v in {"outline": out.outline, "land_mask": out.land_mask}.items() if v.is_file()}
+    edited = tracing_cfg.edited_outline()
+    files = {"edited_outline": edited} if edited is not None else {"outline": out.outline}
+    files["land_mask"] = out.land_mask
+    return {k: v for k, v in files.items() if v.is_file()}
 
 
 def extract_all(image: Path, tracing_cfg: ExtractConfig, *, vectors: bool = False) -> dict[str, Path]:

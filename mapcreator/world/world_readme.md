@@ -31,7 +31,7 @@ The repo holds no world data.
   sources/
     sketches/      hand-drawn sketches
     wonderdraft/   Wonderdraft exports
-  edits/           edit layers
+  edits/           your hand edits; outlines/<sketch>_outline.png replaces tracing
   generated/       pipeline output
   logs/<command>/  one log per run
 ```

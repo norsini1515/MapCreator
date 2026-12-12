@@ -70,13 +70,16 @@ deliverables:                         # outputs: every file the stage writes
   - name: class_raster
     filename: "{schema}_class.tif"
     location: "${stage.OUTPUT_DIR}/rasters"
-  # ... outline, even_vectors, odd_vectors, labeled_vectors, steps
+  # ... outline, even_vectors, odd_vectors, labeled_vectors, steps, edited_outline
 ```
 
 **The stage file names every input and output.** The code asks for "the land
 mask path" and gets it from here; renaming or moving an output is a change to
 this file, not the code. `{sketch}` is the source file's name (no extension),
 `{schema}` each schema (base, terrain, climate). Each run overwrites the last.
+One deliverable is yours rather than the pipeline's: `edited_outline`
+(`edits/outlines/{sketch}_outline.png`), which `mapc edit-outline` creates and
+you fix by hand; runs read it and never write it.
 
 Later includes override earlier ones, and the stage file overrides them all.
 `WORLD_ROOT` is the chosen world's folder, handed in by the CLI; a local
@@ -105,7 +108,7 @@ aren't touched, so `edit` never edits `tuning.yml`.
 | | `grid` | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX`: the world grid every layer lives on |
 | | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `dirs.sources.sketches` |
 | `tuning.yml` | `vectorize` | `MIN_AREA`, `MIN_POINTS` |
-| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`; `--save-steps` turns it on for one run), `LAND_POINT` (`[x, y]` inside your land: if it comes out as water, the run reports the coastline gap; `--land-point` for one run), `JOIN_CHANNELS` / `CHANNEL_MAX_WIDTH` / `CHANNEL_MAX_GAP` / `CHANNEL_MIN_LENGTH_RATIO` (join ravines whose mouth is pinched shut in the drawing to the open water; off by default, see the sketch readme) |
+| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`; `--save-steps` turns it on for one run), `LAND_POINT` (`[x, y]` inside your land: if it comes out as water, the run reports the coastline gap; `--land-point` for one run), `JOIN_CHANNELS` / `CHANNEL_MAX_WIDTH` / `CHANNEL_MAX_GAP` / `CHANNEL_MIN_LENGTH_RATIO` (join ravines whose mouth is pinched shut in the drawing to the open water; off by default, see the sketch readme), `USE_EDITED_OUTLINE` (fill your edited outline in place of tracing when it exists; `--trace` ignores it for one run) |
 | `directories.yml` | `dirs` | the folder structure: sections `world` and `sources` (see `environ/directory_management/`) |
 
 ## models.py

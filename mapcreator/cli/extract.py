@@ -4,6 +4,8 @@
 - extract-image: image preprocessing only; writes the outline and land mask PNGs
 - extract-vector: vector extraction only; writes GeoJSONs
 - extract-raster: raster generation only; writes class rasters
+- edit-outline: copy the traced outline into edits/outlines/ to fix by hand;
+  later runs fill that outline in place of tracing the sketch
 
 All four read config/stages/extract_sketch.yml: the source image is its
 `sketch_image` fetchable (newest match in <WORLD_ROOT>/sources), outputs go
@@ -14,6 +16,7 @@ Example:
 """
 
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -23,6 +26,7 @@ from mapcreator import log
 from mapcreator.cli.app import app, start_run, inputs_option, VERBOSE_OPTION, WORLD_OPTION
 from mapcreator.config.models import ExtractConfig, extract_config_from_pipeline, parse_point
 from mapcreator.environ import PipelineConfig
+from mapcreator.utils.errors import fail
 from mapcreator.extract.sketch import workflow as tracing_pipeline
 
 STAGE = "extract_sketch"
@@ -48,14 +52,28 @@ SAVE_STEPS_OPTION = typer.Option(
 )
 
 
-def prepare(p: PipelineConfig, *, save_steps: bool = False, land_point: Optional[str] = None) -> ExtractConfig:
+TRACE_OPTION = typer.Option(
+    False, "--trace",
+    help="Trace the sketch even if you have an edited outline in edits/outlines/ (also: sketch.USE_EDITED_OUTLINE).",
+)
+
+
+def prepare(
+    p: PipelineConfig,
+    *,
+    save_steps: bool = False,
+    land_point: Optional[str] = None,
+    trace: bool = False,
+) -> ExtractConfig:
     """The run's ExtractConfig, logged, with its output folder in place.
 
     save_steps : --save-steps; turns step images on for this run even when the
                  world's sketch.SAVE_STEPS is false (like -v and run.VERBOSE).
+    trace      : --trace; ignore the edited outline for this run.
     """
     tracing_cfg = extract_config_from_pipeline(p)
     tracing_cfg.save_steps = tracing_cfg.save_steps or save_steps
+    tracing_cfg.use_edited_outline = tracing_cfg.use_edited_outline and not trace
     if land_point:
         tracing_cfg.land_point = parse_point(land_point)
     log_extract_config(tracing_cfg)
@@ -82,11 +100,12 @@ def extract_all(
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
+    trace: bool = TRACE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and a class raster per schema; with --vectors, the polygons too."""
     p = start_run(inputs, "extract-all", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
 
     if dry_run:
         for k, v in p.describe().items():
@@ -103,11 +122,12 @@ def extract_image(
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
+    trace: bool = TRACE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Preprocess the sketch into its outline and land mask (PNGs)."""
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
 
     tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     log_written(tracing_pipeline.written_masks(tracing_cfg))
@@ -121,11 +141,12 @@ def extract_vector(
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
+    trace: bool = TRACE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and its even/odd polygons; with --build-labels, labeled per schema too."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
 
     mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     written = tracing_pipeline.written_masks(tracing_cfg)
@@ -146,11 +167,12 @@ def extract_raster(
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
+    trace: bool = TRACE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and a class raster per schema (base, terrain, climate)."""
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
 
     mask = tracing_pipeline.land_mask(tracing_cfg.image, tracing_cfg)
     written = tracing_pipeline.written_masks(tracing_cfg)
@@ -159,3 +181,36 @@ def extract_raster(
 
     log_written(written)
     logger.success(f"Raster extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
+
+
+@app.command("edit-outline")
+def edit_outline(
+    inputs: str = inputs_option(STAGE),
+    world: Optional[str] = WORLD_OPTION,
+    overwrite: bool = typer.Option(False, "--overwrite", help="Replace an edited outline you already have."),
+    verbose: bool = VERBOSE_OPTION,
+) -> None:
+    """Copy the traced outline into edits/outlines/ to fix by hand (e.g. close a gap in GIMP)."""
+    p = start_run(inputs, "edit-outline", world=world, verbose=verbose)
+    tracing_cfg = extract_config_from_pipeline(p)
+    path = start_outline_edit(tracing_cfg, overwrite=overwrite)
+    logger.success(f"Edit this outline, then run any extract command: {path}")
+
+
+def start_outline_edit(tracing_cfg: ExtractConfig, *, overwrite: bool = False) -> Path:
+    """
+    Copy the latest traced outline to the edited-outline path and return it.
+    Fails when there is no traced outline yet, or an edit exists and not overwrite.
+    """
+    outputs = tracing_cfg.outputs
+    if outputs is None or outputs.edited_outline is None:
+        fail(logger, "The extract stage declares no edited_outline deliverable (stages/extract_sketch.yml).", KeyError)
+    traced, edited = outputs.outline, outputs.edited_outline
+    if not traced.is_file():
+        fail(logger, f"No traced outline yet ({traced.name}); run mapc extract-image first.", FileNotFoundError)
+    if edited.is_file() and not overwrite:
+        fail(logger, f"You already have an edited outline: {edited}. Pass --overwrite to start over from the tracing.", FileExistsError)
+    edited.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(traced, edited)
+    logger.info(f"Copied {traced} -> {edited}")
+    return edited

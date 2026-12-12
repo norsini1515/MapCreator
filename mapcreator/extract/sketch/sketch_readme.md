@@ -35,8 +35,20 @@ mapc extract-image --land-point 1100,900 --save-steps
 ```
 
 If it comes out as water, the log names each gap's position (and saves a
-close-up, `steps/<sketch>/leak_1_x.._y...png`). Ink it closed, or raise the
-bridging radius, and run again. Set `sketch.LAND_POINT: [1100, 900]` in the
+close-up, `steps/<sketch>/leak_1_x.._y...png`). Close it and run again, one of
+three ways:
+
+- **Edit the outline** (quickest): `mapc edit-outline` copies the traced
+  outline to `edits/outlines/<sketch>_outline.png`. Close the gap there with
+  a pencil (GIMP or any editor, same size; white lines on black or black on
+  white both work). Every later run fills that outline instead of tracing the
+  sketch, and says so in the log. `--trace` ignores it for one run;
+  `sketch.USE_EDITED_OUTLINE: false` turns it off. If the sketch changes after
+  your edit, runs warn; `mapc edit-outline --overwrite` starts a fresh edit
+  from the new tracing.
+- **Ink the sketch** and scan it again.
+- **Raise the bridging radius** (closes small gaps everywhere, and can make
+  new ones). Set `sketch.LAND_POINT: [1100, 900]` in the
 world's `tuning.yml` to check on every run. `steps/<sketch>/10b_regions_by_depth.png`
 shows how the regions were read (lighter is deeper).
 

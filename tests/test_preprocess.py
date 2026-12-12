@@ -87,3 +87,28 @@ def test_remove_small_objects_without_scikit_image(monkeypatch):
     mask[10, 1:5] = True
     out = remove_small_objects_bool(mask, 5)
     assert out[1, 1:6].all() and not out[10, 1:5].any()
+
+
+def test_read_outline_accepts_either_polarity(tmp_path):
+    import cv2
+    import numpy as np
+    from mapcreator.extract.sketch.preprocess import read_outline
+
+    lines = np.zeros((50, 60), np.uint8)
+    cv2.circle(lines, (30, 25), 15, 255, 1)
+    cv2.imwrite(str(tmp_path / "white.png"), lines)
+    cv2.imwrite(str(tmp_path / "black.png"), 255 - lines)
+    a = read_outline(tmp_path / "white.png", (50, 60))
+    b = read_outline(tmp_path / "black.png", (50, 60))
+    assert (a == (lines > 0)).all() and (b == a).all()
+
+
+def test_read_outline_must_match_the_sketch_size(tmp_path):
+    import cv2
+    import numpy as np
+    import pytest
+    from mapcreator.extract.sketch.preprocess import read_outline
+
+    cv2.imwrite(str(tmp_path / "o.png"), np.zeros((50, 60), np.uint8))
+    with pytest.raises(ValueError, match="original size"):
+        read_outline(tmp_path / "o.png", (100, 120))
