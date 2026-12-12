@@ -10,14 +10,14 @@ as thin wrappers for compatibility but internally reuse shared code.
 """
 
 import geopandas as gpd
-from typing import Any, Optional, Tuple, overload, Literal
+from typing import Any, Tuple, overload, Literal
 from collections.abc import Iterator
 from affine import Affine
 from shapely.ops import unary_union
 from shapely.geometry import Polygon, box, MultiPolygon
 from shapely.validation import explain_validity
 
-from mapcreator.vectorize.contours import ContourTree, _cnt_coords
+from mapcreator.vectorize.contours import ContourTree, cnt_coords
 from mapcreator import log
 from mapcreator.geo.transform import apply_affine_to_gdf
 from mapcreator.config.models import ExtractConfig
@@ -50,7 +50,7 @@ def _collect_holes_for_shell(i: int, tree: ContourTree, *, min_points: int, buil
         if _is_shell_of_parity(depth[ch], build_even):
             continue
         if len(contours[ch]) >= min_points:
-            holes.append(_cnt_coords(contours[ch]))
+            holes.append(cnt_coords(contours[ch]))
     return holes
 
 def _repair_and_split(poly: Polygon, 
@@ -113,7 +113,6 @@ def assemble_polygons(
 
     contours = tree.contours
     depth = tree.depth
-    children = tree.children
 
     kind = "even" if build_even else "odd"
     logger.debug(f"assemble_polygons: parity={kind} min_area={min_area} min_points={min_points}")
@@ -132,7 +131,7 @@ def assemble_polygons(
             few_points += 1
             continue
 
-        shell = _cnt_coords(cnt)
+        shell = cnt_coords(cnt)
         holes = _collect_holes_for_shell(i, tree, min_points=min_points, build_even=build_even)
         holes_total += len(holes)
         poly = Polygon(shell, holes)

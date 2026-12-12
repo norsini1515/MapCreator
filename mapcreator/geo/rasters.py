@@ -9,7 +9,7 @@ of paintable class rasters (terrain, climate) based on the land mask.
 
 import numpy as np
 import rasterio
-from rasterio.transform import from_bounds
+from mapcreator.geo.transform import pixel_affine
 from typing import Dict, Tuple
 from rasterio.features import rasterize
 from pathlib import Path
@@ -19,17 +19,6 @@ import geopandas as gpd
 from mapcreator import log
 
 logger = log.getLogger(__name__)
-
-def _transform_from_extent(width: int, height: int, extent: dict):
-    """Build an affine transform from extent bounds and array shape.
-
-    extent: dict with keys xmin, ymin, xmax, ymax (map coordinates)
-    """
-    return from_bounds(
-        extent["xmin"], extent["ymin"],
-        extent["xmax"], extent["ymax"],
-        width, height,
-    )
 
 def _class_id_raster(
     gdf: gpd.GeoDataFrame,
@@ -62,7 +51,7 @@ def _class_id_raster(
         for geom, cls in zip(gdf.geometry, gdf[class_col])
         if geom is not None and not geom.is_empty
     )
-    transform = _transform_from_extent(width, height, extent)
+    transform = pixel_affine(width, height, **extent)
 
     return rasterize(
         shapes=shapes,
@@ -73,7 +62,7 @@ def _class_id_raster(
         all_touched=False,
     )
 
-def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
+def hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
     hex_color = hex_color.lstrip("#")
     if len(hex_color) == 3:
         hex_color = "".join(ch * 2 for ch in hex_color)
@@ -96,7 +85,7 @@ def _write_colormapped(path: Path, array: np.ndarray, *, crs, transform, colorma
         dst.write(array, 1)
         if colormap:
             # keys may come as str from YAML; coerce to int
-            cmap = {int(k): _hex_to_rgb(v) for k, v in colormap.items()}
+            cmap = {int(k): hex_to_rgb(v) for k, v in colormap.items()}
             dst.write_colormap(1, cmap)
 
  #-- HIGH-LEVEL RASTER CREATION --#
@@ -152,7 +141,7 @@ def build_class_raster(
     Path | None
         The raster written, or None when out_path is None.
     """
-    transform = _transform_from_extent(width, height, extent)
+    transform = pixel_affine(width, height, **extent)
     
     label = section or "<unnamed>"
     logger.setting_config("Using class mapping for section '%s':" % label)

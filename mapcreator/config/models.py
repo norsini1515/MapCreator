@@ -140,12 +140,6 @@ class RunSchemeConfig:
     def get_sections(self) -> list[str]:
         return list(self.run_scheme.keys())
     
-    def get_keys(self, section: str) -> list[str]:
-        try:
-            return list(self.run_scheme[section].keys())
-        except KeyError as exc:
-            raise KeyError(f"Unknown section='{section}'. Sections={list(self.run_scheme)}") from exc
-        
 @dataclass(frozen=True)
 class ClassConfig:
     registry: ClassRegistry
@@ -167,23 +161,6 @@ class ClassConfig:
     def validate(self) -> None:
         """Validate that all IDs in the run scheme exist in the registry."""
         validate_scheme_against_registry(scheme=self.scheme, registry=self.registry)
-
-    def get_even_odd_configs(self) -> tuple[Dict[str, tuple[int, ClassDef]], Dict[str, tuple[int, ClassDef]]]:
-        """Return two dicts mapping section names to (id, ClassDef) tuples for even and odd parities."""
-        even_cfg: dict[str, tuple[int, ClassDef]] = {}
-        odd_cfg: dict[str, tuple[int, ClassDef]] = {}
-
-        for section in self.scheme.get_sections():
-            even_cfg[section] = self.resolve(section=section, parity="even")
-            odd_cfg[section] = self.resolve(section=section, parity="odd")
-
-        return even_cfg, odd_cfg
-    
-    def get_roles(self, schema: str, role:str|None=None) -> Dict[int, str]:
-        """Return a mapping of class_id to role for all classes in the given section."""
-        return self.registry.get_roles(schema=schema, role=role)
-    def get_registry_colors(self, schema: str, role:str|None=None):
-        return self.registry.get_colors(schema=schema, role=role)
 
 @dataclass(frozen=True)
 class SketchOutputs:

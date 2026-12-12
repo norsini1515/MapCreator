@@ -22,12 +22,10 @@ from rasterio.features import rasterize
 
 from mapcreator import log
 from mapcreator.config.models import ClassRegistry
-from mapcreator.geo.rasters import _hex_to_rgb
+from mapcreator.geo.rasters import hex_to_rgb
 
 logger = log.getLogger(__name__)
 
-
-Section = Union[str, None]
 
 
 def palette_config_from_registry(registry: ClassRegistry) -> Dict[str, Any]:
@@ -75,7 +73,7 @@ def apply_palette_from_yaml(raster_path: Path, class_config: Dict, section: str)
         logger.error(f"No colors configured for section '{section}'. Skipping palette update: {raster_path}")
         return raster_path
 
-    cmap = {int(cid): _hex_to_rgb(hexc) for cid, hexc in id_to_color.items()}
+    cmap = {int(cid): hex_to_rgb(hexc) for cid, hexc in id_to_color.items()}
     with rasterio.open(raster_path, "r+") as ds:
         ds.write_colormap(1, cmap)
     logger.success(f"Applied palette for section '{section}' to {raster_path}")
@@ -149,7 +147,7 @@ def burn_polygons_into_class_raster(
     # Maintain paletted GTiff with colormap
     profile["photometric"] = "palette"
 
-    cmap = {int(cid): _hex_to_rgb(hexc) for cid, hexc in id_to_color.items()}
+    cmap = {int(cid): hex_to_rgb(hexc) for cid, hexc in id_to_color.items()}
     if class_id not in cmap:
         # Add a default color for the new class if missing (gray)
         cmap[class_id] = (160, 160, 160)

@@ -31,4 +31,4 @@ def affine_from_meta(tracing_cfg:ExtractConfig) -> Affine:
         
         return pixel_affine(w, h, xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
     else:
-        raise ValueError(f"no 'image_shape'")
+        raise ValueError("no 'image_shape'")

@@ -135,7 +135,7 @@ def extract_contour_tree(mask: np.ndarray) -> ContourTree:
 
     return tree
 
-def _cnt_coords(cnt: Contour) -> List[Tuple[int, int]]:
+def cnt_coords(cnt: Contour) -> List[Tuple[int, int]]:
     """Convenience: return a simple list of (x, y) from an OpenCV contour."""
     # cnt has shape (N,1,2)
     return [(int(x), int(y)) for x, y in cnt[:, 0, :]]

@@ -11,12 +11,10 @@ Clean up the processing half before building color (Wonderdraft) extraction:
    lake, island in a lake in an island, two islands touching at a pixel.
 2. **Invalid geometry** ([vectorize](#vectorize)): try polygonizing the
    raster (`rasterio.features.shapes`) against those tests.
-3. **Dead and duplicate code** ([extract](#extract), [vectorize](#vectorize),
-   [geo](#geo)), including private helpers made public.
-4. **Tuning into config** ([extract](#extract)).
-5. **Split the shared back half** ([extract](#extract)): source-specific
+3. **Tuning into config** ([extract](#extract)).
+4. **Split the shared back half** ([extract](#extract)): source-specific
    front (image to masks), shared back (masks to labeled vectors to rasters).
-6. **Color extraction** on top of that seam.
+5. **Color extraction** on top of that seam.
 
 ## cli
 
@@ -88,13 +86,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   water shells) were invalid and needed `buffer(0)`. Find out why (likely
   self-touching rings from the 1px outline or `CHAIN_APPROX_NONE` contours),
   fix it at the source, and log what the repair changed.
-- `polygonize.py` imports `contours._cnt_coords`; make it public.
-
-## geo
-
-- Two affine builders: `transform.pixel_affine` and
-  `rasters._transform_from_extent`. Keep one.
-- `rasters._hex_to_rgb` is used by `edits/reclass.py`; make it public.
 
 ## edits
 

@@ -13,18 +13,6 @@ def to_gdf(polygons, metadata=None, crs="EPSG:3857"):
     gdf["id"] = gdf.index
     return gdf
 
-def dissolve_class(gdf: gpd.GeoDataFrame, class_col:str="class"):
-    '''class_col: column name to dissolve by'''
-    return gdf.dissolve(by=class_col, as_index=False)
-
-def _ensure_crs(gdf, crs):
-    if gdf.crs is None:
-        raise ValueError("merged_gdf.crs is None; set it before rasterizing.")
-    if str(gdf.crs) != str(crs):
-        # safer to reproject than fail
-        return gdf.to_crs(crs)
-    return gdf
-
 def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame]) -> gpd.GeoDataFrame:
     """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS."""
 

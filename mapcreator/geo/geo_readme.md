@@ -8,7 +8,7 @@ The world grid and geodata I/O, shared by every stage.
 |-----------------|---------|
 | `transform.py`  | pixel-to-world affine transforms: `pixel_affine`, `affine_from_meta(cfg)`, `apply_affine_to_gdf` |
 | `rasters.py`    | rasterize classed polygons into a colormapped GeoTIFF: `build_class_raster(gdf, out_path, ...)` |
-| `gdf_tools.py`  | GeoDataFrame helpers: `to_gdf`, `dissolve_class`, `merge_gdfs` |
+| `gdf_tools.py`  | GeoDataFrame helpers: `to_gdf`, `merge_gdfs` |
 | `exporters.py`  | write GeoDataFrames to GeoJSON: `export_gdf`, `export_gdfs` |
 
 ## The world grid
@@ -26,4 +26,4 @@ image size.
 - Ettrial's own `world.yml` uses an extent of 0 to 3800; the default CRS is
   EPSG:3857 as a stand-in planar CRS, since the world has no real projection.
 
-Open work: [TODOS.md, geo](../../TODOS.md#geo).
+Open work: none tracked; see [TODOS.md](../../TODOS.md).

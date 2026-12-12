@@ -125,7 +125,6 @@ import re
 import cv2
 import numpy as np
 from pathlib import Path
-import os
 
 from mapcreator import log
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
@@ -190,7 +189,6 @@ def closing_bool(mask: np.ndarray, ksize: int) -> np.ndarray:
         import importlib
         morph = importlib.import_module("skimage.morphology")
         # Try to construct a rectangular footprint compatible with different skimage versions
-        # print(help(morph.footprint_rectangle))
         try:
             fp = morph.footprint_rectangle((ksize, ksize))  # skimage >= 0.23
         except Exception as e:
@@ -415,7 +413,7 @@ def trace_centerline_from_file(
     threshold_mode = (threshold_mode or "otsu").lower()
     if threshold_mode == "manual" and manual_threshold is not None:
         t_used = int(np.clip(int(manual_threshold), 0, 255))
-        threshold_val, binimg = cv2.threshold(gray, t_used, 255, cv2.THRESH_BINARY)
+        _, binimg = cv2.threshold(gray, t_used, 255, cv2.THRESH_BINARY)
         logger.setting_config(f"Manual threshold used: {t_used}")
     else:
         t_otsu, binimg = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -623,7 +621,7 @@ def process_image(
         logger.error(f"Fill from outline failed: {e}")
         raise
     
-    logger.success(f"Image processing complete.")
+    logger.success("Image processing complete.")
     return land_mask, filled_path
 
 if __name__ == "__main__":
