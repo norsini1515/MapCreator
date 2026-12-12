@@ -3,6 +3,23 @@
 Open work, by process and subpackage. Each folder's `_readme.md` links to its
 section here.
 
+## Suggested order
+
+Clean up the processing half before building color (Wonderdraft) extraction:
+
+1. **Fix the bugs** ([extract](#extract), [geo](#geo)): small, and they hide
+   behind everything else.
+2. **Tests on synthetic masks** ([tests](#tests)): a safety net before moving
+   code around.
+3. **Dead and duplicate code** ([extract](#extract), [vectorize](#vectorize),
+   [geo](#geo)), including private helpers made public.
+4. **Tuning into config** and **split "verbose"** ([extract](#extract)).
+5. **Outputs as deliverables** ([extract](#extract)): one place names every
+   output file.
+6. **Split the shared back half** ([extract](#extract)): source-specific
+   front (image to masks), shared back (masks to labeled vectors to rasters).
+7. **Color extraction** on top of that seam.
+
 ## config
 
 - More definitions in `config/global/`: palettes, terrain types, climate types.
@@ -11,21 +28,56 @@ section here.
 
 ## world
 
+- `initialize` doesn't add new directory entries to an existing world:
+  `dirs.<section>` is a list, and lists are not merged. Merge `dirs` lists by
+  entry `name` (append missing entries, keep the world's), the same way the
+  config parser merges them.
 - Report dropped defaults apart from keys a world added: `initialize` could
   keep a record of which keys came from the defaults, so a key the repo later
   removes is called out as removable while the world's own keys stay quiet.
 - A key copied in at the very top of a world file gets no blank line after it.
 
+## environ
+
+- A `dirs` section's root can't point into another section (`parent:` must be
+  in the same section, and a root's `dir` is taken literally). Allow a
+  cross-section parent (`parent: world.sources`) so a section like `sources`
+  can hang off `dirs.world.sources` without repeating its path.
+
 ## extract
 
+- **Bug:** `extract_all` with no output folder crashes (`None / "rasters"`).
+- **Bug:** `extract-vector` logs output paths that don't exist (files go to
+  `vectors/` with a timestamp in the name).
+- **Tuning into config.** `preprocess.process_image` holds about 20 tuning
+  values as function defaults (manual threshold 112, dilate sizes, bridge
+  radius, ...), and `trace_centerline_from_file` has different defaults for
+  the same values. Move them to a `preprocess:` section in `tuning.yml`, read
+  through `ExtractConfig`; this is also what the tuner will edit.
+- **Split "verbose".** It means three things today: the log level, opening
+  cv2 windows, and sometimes whether files are written. Separate them
+  (log level; a "save step images" option; writing outputs always).
+  `preprocess.show_step` opens windows, so a verbose run stalls without a
+  display; save step images instead of showing them.
+- **Outputs as deliverables.** The workflow names its own files, deep in the
+  code; vectors get timestamps while rasters overwrite. Declare outputs as
+  deliverables in `stages/extract_sketch.yml` and name them in one place.
+- **Split the shared back half.** Only image to land mask is sketch-specific.
+  Move masks to polygons, labels and rasters into a shared module that color
+  extraction can reuse.
+- **One input type per function.** `extract_rasters` takes a Path, a
+  GeoDataFrame or a dict and branches on type; `extract_vectors` takes a Path
+  or an array. Split into one function per input.
+- **Stale docs.** `workflow.py`'s module docstring describes an older design
+  (ocean by flood fill, inland water split off); the code is parity-based.
+- **Dead code:** the unused argument of `_validate_output_dir_meta`,
+  commented-out `print`s, and `__main__` demo blocks in `workflow.py`,
+  `polygonize.py`, `contours.py`, `exporters.py`.
 - Extraction should also write empty edit layers on the world grid, ready to
   draw into.
-- **sketch:** the workflow names its own output files; they should become
-  deliverables in `stages/extract_sketch.yml`.
-- **sketch:** `preprocess.show_step` opens OpenCV windows when verbose, so a
-  verbose run stalls without a display. It saves step images only when given
-  an `out_dir`, which no caller passes yet. Save instead of show by default.
 - **color:** build color extraction (see `extract/color/color_readme.md`).
+  Painted maps give one color per class, not alternating rings, so the
+  even/odd parity model won't carry over as is.
 
 ## vectorize
 
@@ -33,6 +85,11 @@ section here.
 
 ## geo
 
+- **Bug:** rasterizing matches class names (case-insensitive) back to ids;
+  an unmatched name silently becomes 0. Warn, or fail.
+- Two affine builders: `transform.pixel_affine` and
+  `rasters._transform_from_extent`. Keep one.
+- `get_default_raster_class_config` and `make_class_rasters` have no callers.
 - `rasters._hex_to_rgb` is used by `edits/reclass.py`; make it public.
 
 ## edits
@@ -53,4 +110,6 @@ section here.
 
 ## tests
 
-- No tests yet for the pipeline stages (sketch, vectorize, rasters).
+- No tests yet for the pipeline stages. Start with small synthetic masks: an
+  island, an island with a lake, an island in a lake in an island. They cover
+  parity, holes and rasterization in seconds.

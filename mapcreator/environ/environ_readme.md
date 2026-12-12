@@ -219,3 +219,5 @@ theirs.
 | `tests/test_errors.py` | `fail()`: exception types, chaining, the log record's line |
 
 `pytest` from the repo root runs everything.
+
+Open work: [TODOS.md, environ](../../TODOS.md#environ).
