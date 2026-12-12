@@ -65,8 +65,11 @@ logger once:
 - `recolor` and `paint` take labels and colors from the class registry unless
   `--config` points at a YAML with `classes` (label -> id) and `colors`
   (id -> color) per schema.
-- `start_run` checks each world file the stage lists: it must exist and have
-  every key its template has. Otherwise the run fails, naming what's missing
-  (fix: `mapc initialize <world>`).
+- `start_run` first brings the world files the stage lists up to date with
+  the template (copies a missing file, adds missing keys) and logs each
+  change as a warning. The world's own extra keys are left alone.
+- The extract commands take `--save-steps`: write each preprocessing step's
+  image for this run, like `-v` for logging. The world's `sketch.SAVE_STEPS`
+  turns it on for every run.
 - Errors before logging is configured (a bad YAML, an unknown reference) show as
   a Python traceback with the message at the bottom.

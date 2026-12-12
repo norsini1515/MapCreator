@@ -54,6 +54,14 @@ logger = log.getLogger(__name__)
 
 _MAX_INTERP_PASSES = 25
 
+
+class MissingIncludeError(FileNotFoundError):
+    """An included file that doesn't exist; `path` is where it was looked for."""
+
+    def __init__(self, msg: str, path: Path) -> None:
+        super().__init__(msg)
+        self.path = path
+
 _ENV_REF = re.compile(r"\$\{" + kw.ENV_NAMESPACE + r"\.([A-Za-z_][A-Za-z0-9_]*)\}")
 _CFG_REF = re.compile(r"\$\{(?!" + kw.ENV_NAMESPACE + r"\.)([A-Za-z_][A-Za-z0-9_.]*)\}")
 _ANY_REF = re.compile(r"\$\{[^}]+\}")
@@ -133,6 +141,19 @@ class ConfigParser:
         logger.success(f"Resolved config from '{yaml_path.name}'")
 
         return InputConfig(resolved, sources=self.files_read)
+
+    def included_files(self, inputs_path: str | Path, base: Mapping[str, Any] | None = None) -> list[Path]:
+        """
+        Every file parse() would read for `inputs_path`, in order, without
+        resolving the config itself: includes are followed, but values are
+        not interpolated, so a missing setting doesn't stop it. A missing
+        include raises MissingIncludeError, whose `.path` is the file.
+        """
+        yaml_path = self._validate_path(inputs_path)
+        raw = self._load_raw_yaml(yaml_path)
+        self.files_read = []
+        self._resolve_include(yaml_path, raw, ancestors=(yaml_path,), below=dict(base or {}), above={})
+        return list(self.files_read)
 
     # -- path / load -----------------------------------------------------------
 
@@ -300,7 +321,8 @@ class ConfigParser:
                 f"'include: {include}' referenced in '{yaml_path.name}' "
                 f"not found at '{resolved}'"
             )
-            fail(logger, msg, FileNotFoundError)
+            logger.error(msg)
+            raise MissingIncludeError(msg, resolved)
         return [resolved]
 
     def interpolate_lenient(self, cfg: dict[str, Any]) -> dict[str, Any]:

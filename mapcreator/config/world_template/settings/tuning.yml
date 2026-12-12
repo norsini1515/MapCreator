@@ -1,5 +1,7 @@
 # tuning.yml
-# Tuning parameters for the stages.
+# Tuning parameters, one section per extract job (sketch; later wonderdraft,
+# wonderdraft terrain, rivers, ...) plus the shared steps (vectorize). Each
+# job reads only its own section, so tuning one never changes another.
 
 vectorize:
   MIN_AREA: 2                         # drop polygons smaller than this (pre-affine, px^2)
@@ -8,4 +10,4 @@ vectorize:
 sketch:
   COMPUTE_EXTENT_POLYGONS: true       # build the ocean polygon (extent minus land)
   ADD_PARITY: true                    # tag polygons even/odd; false gives one classification
-  SAVE_STEPS: false                   # write each preprocessing step's image to generated/extract-sketch/steps/
+  SAVE_STEPS: false                   # write each step's image to generated/extract-sketch/steps/ (or: --save-steps)

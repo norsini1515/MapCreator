@@ -36,9 +36,20 @@ def log_extract_config(tracing_cfg: ExtractConfig) -> None:
             logger.setting_config(f"  {k}: {v}")
 
 
-def prepare(p: PipelineConfig) -> ExtractConfig:
-    """The run's ExtractConfig, logged, with its output folder in place."""
+SAVE_STEPS_OPTION = typer.Option(
+    False, "--save-steps",
+    help="Write each preprocessing step's image to generated/extract-sketch/steps/ (also: sketch.SAVE_STEPS in tuning.yml).",
+)
+
+
+def prepare(p: PipelineConfig, *, save_steps: bool = False) -> ExtractConfig:
+    """The run's ExtractConfig, logged, with its output folder in place.
+
+    save_steps : --save-steps; turns step images on for this run even when the
+                 world's sketch.SAVE_STEPS is false (like -v and run.VERBOSE).
+    """
     tracing_cfg = extract_config_from_pipeline(p)
+    tracing_cfg.save_steps = tracing_cfg.save_steps or save_steps
     log_extract_config(tracing_cfg)
     tracing_cfg.out_dir.mkdir(parents=True, exist_ok=True)
     return tracing_cfg
@@ -49,11 +60,12 @@ def extract_all(
     inputs: str = inputs_option(STAGE),
     dry_run: bool = typer.Option(False, "--dry-run", help="Resolve the run, log it, and exit."),
     world: Optional[str] = WORLD_OPTION,
+    save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract everything from the sketch: land mask, vectors and class rasters."""
     p = start_run(inputs, "extract-all", world=world, verbose=verbose)
-    tracing_cfg = prepare(p)
+    tracing_cfg = prepare(p, save_steps=save_steps)
 
     if dry_run:
         for k, v in p.describe().items():
@@ -70,11 +82,12 @@ def extract_all(
 def extract_image(
     inputs: str = inputs_option(STAGE),
     world: Optional[str] = WORLD_OPTION,
+    save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Preprocess the sketch into an outline and a filled land mask (PNGs)."""
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
-    tracing_cfg = prepare(p)
+    tracing_cfg = prepare(p, save_steps=save_steps)
 
     land_mask = tracing_pipeline.extract_image(image=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
     logger.info(f"Extracted land mask with shape {land_mask.shape} into {tracing_cfg.out_dir}")
@@ -86,11 +99,12 @@ def extract_vector(
     inputs: str = inputs_option(STAGE),
     build_labels: bool = typer.Option(False, "--build-labels", help="Also build labeled vectors from the class registry."),
     world: Optional[str] = WORLD_OPTION,
+    save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract only vector products (land, waterbody, merged polygons)."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
-    tracing_cfg = prepare(p)
+    tracing_cfg = prepare(p, save_steps=save_steps)
     out_dir = tracing_cfg.out_dir
 
     even_gdf, odd_gdf = tracing_pipeline.extract_vectors(img=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=out_dir)
@@ -121,11 +135,12 @@ def extract_vector(
 def extract_raster(
     inputs: str = inputs_option(STAGE),
     world: Optional[str] = WORLD_OPTION,
+    save_steps: bool = SAVE_STEPS_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Extract only class rasters (base/terrain/climate) from the sketch."""
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
-    tracing_cfg = prepare(p)
+    tracing_cfg = prepare(p, save_steps=save_steps)
 
     results = tracing_pipeline.extract_rasters(source=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
     for k, v in results.items():

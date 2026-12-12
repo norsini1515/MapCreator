@@ -39,8 +39,9 @@ kernel, minimum stroke size, endpoint bridging radius). The module docstring in
   sketch flow's way of telling land from water by nesting depth.
 - `-v` gives DEBUG logging: each preprocessing step's settings and a
   one-line summary, polygon counts kept and dropped, the class mappings.
-  Nothing opens a window. To see what the tuning produced, set
-  `sketch.SAVE_STEPS: true` in the world's `tuning.yml`: each preprocessing
+  Nothing opens a window. To see what the tuning produced, pass
+  `--save-steps` (one run) or set `sketch.SAVE_STEPS: true` in the world's
+  `tuning.yml` (every run): each preprocessing
   step is written as a PNG to `generated/extract-sketch/steps/<image>/`
   (`00_source.png`, `01_grayscale.png`, ...). The tuner app will replace this.
 - `python -m mapcreator.extract.sketch.preprocess <image>` prints an image's

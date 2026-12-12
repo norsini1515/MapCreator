@@ -234,31 +234,33 @@ def default_document(path: Path, world_name: str) -> CommentedMap:
     return doc
 
 
-def plan_world_settings(config_dir: Path, world_name: str) -> list[SettingsFile]:
+def plan_settings_file(template: Path, config_dir: Path, world_name: str) -> SettingsFile:
     """
-    What initialize would do to each of the world's files in `config_dir`;
-    writes nothing. A file the world keeps in the older flat layout
+    What initialize would do to the world's copy of one template file; writes
+    nothing. A file the world keeps in the older flat layout
     (<world>/config/<name>) is moved to its place and filled like any other.
     """
-    plans: list[SettingsFile] = []
-    for default_path in template_files():
-        default = default_document(default_path, world_name)
-        target_path = world_file(config_dir, default_path)
-        plan = SettingsFile(name=default_path.name, default=default_path, target=target_path)
-        legacy = config_dir / default_path.name
-        source = target_path if target_path.is_file() else legacy if legacy.is_file() else None
-        if source is None:
-            plan.created = True
-            plan.document = default
-            if default_path.name != WORLD_FILE:      # world.yml gets the world's name, so it is rewritten
-                plan.text = default_path.read_text(encoding="utf-8")
-        else:
-            plan.moved_from = legacy if source == legacy else None
-            plan.document = load_settings_document(source)
-            plan.added = fill_missing(plan.document, default)
-            plan.extra = extra_keys(plan.document, default)
-        plans.append(plan)
-    return plans
+    default = default_document(template, world_name)
+    target_path = world_file(config_dir, template)
+    plan = SettingsFile(name=template.name, default=template, target=target_path)
+    legacy = config_dir / template.name
+    source = target_path if target_path.is_file() else legacy if legacy.is_file() else None
+    if source is None:
+        plan.created = True
+        plan.document = default
+        if template.name != WORLD_FILE:          # world.yml gets the world's name, so it is rewritten
+            plan.text = template.read_text(encoding="utf-8")
+    else:
+        plan.moved_from = legacy if source == legacy else None
+        plan.document = load_settings_document(source)
+        plan.added = fill_missing(plan.document, default)
+        plan.extra = extra_keys(plan.document, default)
+    return plan
+
+
+def plan_world_settings(config_dir: Path, world_name: str) -> list[SettingsFile]:
+    """What initialize would do to each of the world's files in `config_dir`; writes nothing."""
+    return [plan_settings_file(t, config_dir, world_name) for t in template_files()]
 
 
 def write_world_settings(plans: list[SettingsFile]) -> list[SettingsFile]:
@@ -299,6 +301,69 @@ def required_keys(sources: Iterable[Path], world_root: Path) -> set[str]:
     """The keys a run must have: those of the templates behind the world files it read."""
     templates = [t for t in (template_for(s, world_root) for s in sources) if t is not None]
     return template_keys(templates)
+
+
+def change_note(plan: SettingsFile) -> str:
+    """One line saying what writing `plan` changed, for a warning or the report."""
+    if plan.created:
+        return f"{plan.relative}: was missing; copied from the template"
+    parts = []
+    if plan.moved_from is not None:
+        parts.append(f"moved from config/{plan.moved_from.name}")
+    if plan.added:
+        parts.append(f"added {', '.join(plan.added)} from the template")
+    return f"{plan.relative}: {'; '.join(parts)}"
+
+
+def sync_world_settings(
+    stage: Path,
+    world_root: Path,
+    world_name: str,
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    """
+    Before a run: bring the world files `stage` lists up to date with the
+    template, the way initialize would, but only for those files.
+
+    - A listed world file that doesn't exist is copied from the template.
+    - A listed file missing template keys gets them, values and comments kept.
+    - Keys the world has that the template doesn't are left alone.
+
+    Returns one line per file changed; the caller logs them as warnings once
+    logging is up (this runs before it is). Files with no template (the
+    stage's own, or a world's extra file) are not touched.
+    """
+    from mapcreator.environ import build_run_values
+    from mapcreator.environ.config_parser import ConfigParser, MissingIncludeError
+
+    config_dir = Path(world_root) / WORLD_CONFIG
+    base = {"WORLD_ROOT": Path(world_root).as_posix()}
+    notes: list[str] = []
+    # Include paths may use run values (${env.*}); give them the run's, or stand-ins.
+    parser = ConfigParser(env=dict(env) if env is not None else build_run_values("sync"))
+    for _ in range(len(template_files()) + 1):
+        try:
+            files = parser.included_files(stage, base)
+            break
+        except MissingIncludeError as exc:
+            template = template_for(exc.path, world_root)
+            if template is None:
+                raise
+            plan = plan_settings_file(template, config_dir, world_name)
+            write_world_settings([plan])
+            notes.append(change_note(plan))
+    else:  # pragma: no cover - every pass copies a file, so this can't loop forever
+        fail(logger, f"Could not bring {stage} world files up to date.", RuntimeError)
+
+    for path in files:
+        template = template_for(path, world_root)
+        if template is None:
+            continue
+        plan = plan_settings_file(template, config_dir, world_name)
+        if plan.changed:
+            write_world_settings([plan])
+            notes.append(change_note(plan))
+    return notes
 
 
 def check_world_settings(cfg: InputConfig) -> None:

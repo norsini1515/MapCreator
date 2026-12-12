@@ -64,9 +64,11 @@ Later includes override earlier ones, and the stage file overrides them all.
 `WORLD_ROOT` is the chosen world's folder, handed in by the CLI; a local
 inputs file that includes a stage and sets `WORLD_ROOT` itself wins.
 
-Before anything is written, the run checks **only the files its stage
-lists**: each must exist, and have every key its template file has. So
-`edit`, which doesn't list `tuning.yml`, isn't stopped by a missing tuning key.
+Before a command runs, **the files its stage lists** are brought up to date
+with the template: a missing file is copied, missing keys are added (values
+and comments kept), and each change is logged as a warning. Keys the world
+has that the template doesn't are left alone. Files the stage doesn't list
+aren't touched, so `edit` never edits `tuning.yml`.
 
 ## Which stage reads what
 
@@ -85,7 +87,7 @@ lists**: each must exist, and have every key its template file has. So
 | | `grid` | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX`: the world grid every layer lives on |
 | | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `dirs.sources.sketches` |
 | `tuning.yml` | `vectorize` | `MIN_AREA`, `MIN_POINTS` |
-| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`) |
+| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`; `--save-steps` turns it on for one run) |
 | `directories.yml` | `dirs` | the folder structure: sections `world` and `sources` (see `environ/directory_management/`) |
 
 ## models.py
@@ -103,8 +105,8 @@ lists**: each must exist, and have every key its template file has. So
 ## What to know before jumping in
 
 - **Adding a setting:** add it to the right template file, then
-  `mapc initialize <world>` adds it to each world. Until then, runs of a
-  stage that lists that file fail and name the missing key.
+  the next run of a stage that lists that file adds it to the world, with a
+  warning. `mapc initialize <world>` adds it to every file at once.
 - **Adding a template file:** put it in `definitions/` or `settings/`, list it
   in the stages that need it, then `mapc initialize` copies it into each world.
 - **New directory entries** in an existing section aren't added to existing

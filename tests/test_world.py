@@ -31,6 +31,7 @@ from mapcreator.world.settings import (
     fill_missing,
     plan_world_settings,
     required_keys,
+    sync_world_settings,
     template_files,
     template_for,
     template_keys,
@@ -172,6 +173,50 @@ class TestFillMissing:
         world = load("grid:\n  XMAX: 3800\n")
         fill_missing(world, load(self.DEFAULT))
         assert fill_missing(world, load(self.DEFAULT)) == []
+
+
+class TestSyncWorldSettings:
+    """sync_world_settings: what a run does before it starts, for its stage's files only."""
+
+    STAGE = Path(__file__).resolve().parents[1] / "mapcreator" / "config" / "stages" / "edit.yml"
+
+    def world(self, tmp_path) -> Path:
+        root = tmp_path / "W"
+        write_world_settings(plan_world_settings(root / "config", "W"))
+        return root
+
+    def test_up_to_date_world_changes_nothing(self, tmp_path):
+        assert sync_world_settings(self.STAGE, self.world(tmp_path), "W") == []
+
+    def test_missing_key_is_added_and_reported(self, tmp_path):
+        root = self.world(tmp_path)
+        world = root / "config" / "settings" / "world.yml"
+        world.write_text("world:\n  NAME: Mine\ncustom:\n  KEEP: 1\n")
+        notes = sync_world_settings(self.STAGE, root, "W")
+        assert len(notes) == 1 and notes[0].startswith("settings/world.yml: added grid")
+        text = world.read_text()
+        assert "NAME: Mine" in text and "XMAX" in text and "KEEP: 1" in text
+
+    def test_missing_file_is_copied(self, tmp_path):
+        root = self.world(tmp_path)
+        (root / "config" / "definitions" / "class_registry.yml").unlink()
+        notes = sync_world_settings(self.STAGE, root, "W")
+        assert notes == ["definitions/class_registry.yml: was missing; copied from the template"]
+        assert (root / "config" / "definitions" / "class_registry.yml").is_file()
+
+    def test_files_the_stage_does_not_list_are_left_alone(self, tmp_path):
+        root = self.world(tmp_path)
+        tuning = root / "config" / "settings" / "tuning.yml"     # edit.yml doesn't list it
+        tuning.write_text("vectorize:\n  MIN_AREA: 4.0\n")
+        assert sync_world_settings(self.STAGE, root, "W") == []
+        assert tuning.read_text() == "vectorize:\n  MIN_AREA: 4.0\n"
+
+    def test_new_world_folder_gets_the_stage_files(self, tmp_path):
+        root = tmp_path / "Empty"
+        notes = sync_world_settings(self.STAGE, root, "Empty")
+        assert len(notes) == 4 and all("was missing" in n for n in notes)
+        assert "NAME: Empty" in (root / "config" / "settings" / "world.yml").read_text()
+        assert not (root / "config" / "settings" / "tuning.yml").exists()
 
 
 class TestPlanWorldSettings:
@@ -349,10 +394,34 @@ class TestCommands:
         assert p.dirs.world.root == tmp_path / "map_data" / "Ettrial"
         assert p.transfers.fetchables.sketch_image.path.name == "sketch_20261211.png"
 
-    def test_command_fails_on_outdated_world(self, tmp_path):
+    def test_command_updates_outdated_world_and_warns(self, tmp_path):
         self.invoke("initialize", "Ettrial")
-        tuning = tmp_path / "map_data" / "Ettrial" / "config" / "settings" / "tuning.yml"
-        tuning.write_text("vectorize:\n  MIN_AREA: 4.0\n")
+        root = tmp_path / "map_data" / "Ettrial"
+        make_sketch(root)
+        tuning = root / "config" / "settings" / "tuning.yml"
+        tuning.write_text("vectorize:\n  MIN_AREA: 4.0   # mine\nwind:\n  WIND_SHEAR: 0.3\n")
+        (root / "config" / "settings" / "run.yml").unlink()
         from mapcreator.cli.app import start_run
-        with pytest.raises(KeyError, match="mapc initialize"):
-            start_run("extract_sketch", "extract-image", world="ettrial")
+        p = start_run("extract_sketch", "extract-image", world="ettrial")
+        text = tuning.read_text()
+        assert "MIN_AREA: 4.0   # mine" in text and "MIN_POINTS" in text and "WIND_SHEAR: 0.3" in text
+        assert p.cfg.get_float("vectorize.MIN_AREA") == 4.0 and p.cfg.get_bool("sketch.SAVE_STEPS") is False
+        assert (root / "config" / "settings" / "run.yml").is_file()
+        log = p.log_path.read_text()
+        assert "settings/tuning.yml: added" in log and "settings/run.yml: was missing" in log
+
+    def test_save_steps_flag(self, tmp_path):
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((120, 120), 225, dtype=np.uint8)
+        cv2.circle(img, (60, 60), 35, 40, 2)
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "sources" / "sketches" / "sketch_20261212.png"), img)
+        result = self.invoke("extract-image", "--save-steps")
+        assert result.exit_code == 0, result.output
+        steps = root / "generated" / "extract-sketch" / "steps" / "sketch_20261212"
+        assert (steps / "01_grayscale.png").is_file()

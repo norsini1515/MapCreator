@@ -70,7 +70,8 @@ the parser as a base value under every file:
 Two more hooks on `init_pipeline_config`:
 
 * `validate=` is called with the resolved config before anything is written
-  (folders, log file). The CLI passes `world.settings.check_world_settings`,
+  (folders, log file). The CLI passes `world.settings.check_world_settings`
+  (after `sync_world_settings` has filled the stage's world files),
   which checks each world file the stage read has every key its template has.
 * `missing_hint=` is added to the error when an included file is missing.
 

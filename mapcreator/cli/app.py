@@ -17,9 +17,9 @@ from typing import Optional
 import typer
 
 from mapcreator import log
-from mapcreator.environ import PipelineConfig, init_pipeline_config
+from mapcreator.environ import PipelineConfig, build_run_values, init_pipeline_config, stage_path
 from mapcreator.world import resolve_world
-from mapcreator.world.settings import MISSING_HINT, check_world_settings
+from mapcreator.world.settings import MISSING_HINT, check_world_settings, sync_world_settings
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -54,12 +54,17 @@ def start_run(
     world : --world; None falls back to MAPC_WORLD, then CURRENT. With no
             world at all, the inputs file must set WORLD_ROOT itself.
 
-    Each world file the stage lists must exist and have every key its
-    template has; otherwise the run fails and points at `mapc initialize`.
+    Before the run, the world files the stage lists are brought up to date
+    with the template (sync_world_settings): a missing file is copied, missing
+    keys are added. Each change is logged as a warning once logging is up.
+    The world's own extra keys are left alone.
     Logs go to <WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log.
     """
     chosen = resolve_world(world)
-    return init_pipeline_config(
+    notes: list[str] = []
+    if chosen is not None:
+        notes = sync_world_settings(stage_path(stage), chosen.root, chosen.name, env=build_run_values(process))
+    p = init_pipeline_config(
         stage,
         process=process,
         verbose=verbose,
@@ -68,6 +73,9 @@ def start_run(
         validate=check_world_settings,
         missing_hint=MISSING_HINT,
     )
+    for note in notes:
+        logger.warn(f"World settings updated from the template: {note}")
+    return p
 
 
 @app.command("test")

@@ -92,19 +92,30 @@ because a program can't change its shell's environment, so it writes
 `cli/app.start_run(stage, process, world=...)`:
 
 1. `resolve_world(world)` gives the world's folder.
-2. `init_pipeline_config(stage, world_root=..., validate=check_world_settings, missing_hint=...)`:
+2. `sync_world_settings(stage, world_root, world_name)` brings **the world
+   files the stage lists** up to date, the way initialize would, but only for
+   those files:
+   - it asks the parser which files the stage reads (`included_files`, which
+     follows includes without resolving values);
+   - a listed world file that doesn't exist is copied from the template;
+   - a listed file missing template keys gets them (values and comments kept);
+   - keys the world has that the template doesn't are left alone.
+
+   It returns one line per change. They can't be logged yet (logging starts
+   in the next step), so `start_run` logs them as warnings once it has.
+3. `init_pipeline_config(stage, world_root=..., validate=check_world_settings, missing_hint=...)`:
    1. The parser reads the stage file, with `WORLD_ROOT` handed in under
-      everything else, and follows its `include:` list into
-      `<world>/config/...`. A listed file that doesn't exist fails with
-      "run `mapc initialize`".
+      everything else, and follows its `include:` list into `<world>/config/...`.
    2. `check_world_settings(cfg)` looks at `cfg.sources` (every file the
       parser read), maps each world file back to its template file
-      (`template_for`), and fails if the resolved config lacks any key those
-      templates have. **Only the files the stage lists are checked.**
+      (`template_for`), and fails if the resolved config still lacks a key
+      those templates have. After step 2 that only happens when the inputs
+      file sets its own `WORLD_ROOT` (no world was chosen, so nothing synced).
    3. Only then: folders are built, logging starts, input files are found.
+4. The sync warnings are logged.
 
-Nothing is written before the check passes, so an outdated world fails
-cleanly, with every missing key named.
+So a world that missed a template update keeps working: the run adds what's
+missing to the files it uses and says so.
 
 ## `mapc initialize <name>`
 
@@ -208,7 +219,9 @@ A world can recolor, rename and add classes freely.
 | `plan_world_settings(config_dir, name)` / `write_world_settings(plans)` | plan, then write |
 | `fill_missing`, `extra_keys` | the merge and its report |
 | `template_keys(files)`, `required_keys(sources, world_root)`, `mapping_keys(data)` | dotted key sets |
-| `check_world_settings(cfg)` | the run check (passed as `validate=`) |
+| `sync_world_settings(stage, world_root, name)` | before a run: copy missing files, add missing keys, for the stage's files only |
+| `plan_settings_file(template, config_dir, name)`, `change_note(plan)` | plan one file; describe the change in a line |
+| `check_world_settings(cfg)` | the run check (passed as `validate=`), a safety net after the sync |
 | `check_definitions(cfg)` | the definition checks |
 | `insert_key`, `copy_key_comment`, blank-line helpers | keep a filled file readable |
 
@@ -218,9 +231,9 @@ A world can recolor, rename and add classes freely.
 
 - **New world:** `mapc initialize Name` (add `--path` to put it outside
   `MAP_DATA`), drop art in `sources/sketches/`, `mapc use Name`.
-- **New setting:** add it to the right template file, then
-  `mapc initialize <world>` for each world. Until then, runs of a stage that
-  lists that file fail and name the key.
+- **New setting:** add it to the right template file. The next run of a
+  stage that lists that file adds it to the world, with a warning;
+  `mapc initialize <world>` adds it everywhere at once.
 - **New template file:** add it under `definitions/` or `settings/`, list it
   in the stages that use it, then `mapc initialize` each world.
 - **Another machine:** edit the paths in `worlds.yml`.
