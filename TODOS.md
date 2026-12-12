@@ -80,9 +80,11 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 - `extract_image` is called without an output folder from inside
   `extract_vectors`/`extract_all`, so the outline and filled-mask PNGs are
   only written by `extract-image` (DEBUG shows "No output directory given").
-- `preprocess.remove_small_objects_bool` uses scikit-image's deprecated
-  `min_size`; switch to `max_size` (note: it removes objects smaller than
-  *or equal to* its value, so use `min_size - 1`).
+- `preprocess.remove_small_objects_bool` counts neighbours differently by
+  backend: scikit-image (when installed) uses 4-connectivity, the OpenCV
+  fallback 8, so a diagonal stroke can be one speck or two. Pick one (8 suits
+  1px pen strokes) and pass it to both. scikit-image isn't a declared
+  dependency either; declare it or drop it here.
 - Extraction should also write empty edit layers on the world grid, ready to
   draw into.
 - **color:** build color extraction (see `extract/color/color_readme.md`).

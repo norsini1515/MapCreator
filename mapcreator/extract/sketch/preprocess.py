@@ -120,6 +120,7 @@ Tune parameters (thresholding, dilation/closing, spur pruning, bridging) to
 match the characteristics of the input drawing and desired fidelity.
 """
 
+import inspect
 import re
 import cv2
 import numpy as np
@@ -154,23 +155,35 @@ def save_step(title: str, img: np.ndarray, steps_dir: Path | None) -> Path | Non
 
 
 def remove_small_objects_bool(mask: np.ndarray, min_size: int) -> np.ndarray:
-    """Remove connected components smaller than min_size from a boolean mask.
-    Uses skimage if available; falls back to cv2 connected components.
+    """Remove connected components with fewer than `min_size` pixels from a boolean mask.
+
+    Uses scikit-image when it is installed, else OpenCV connected components.
+    scikit-image 0.26 replaced `min_size` (removes < n) with `max_size`
+    (removes <= n); both are called so that components of exactly `min_size`
+    pixels are kept.
+
+    Note: scikit-image's default connectivity is 1 (4-neighbours) and the
+    OpenCV fallback uses 8; see TODOS.md (extract).
     """
+    keep_from = int(min_size)
     try:
-        import importlib
-        morph = importlib.import_module("skimage.morphology")
-        return morph.remove_small_objects(mask, min_size=int(min_size))
-    except Exception:
-        # Fallback with OpenCV
-        u8 = (mask.astype(np.uint8) * 255)
-        num, labels, stats, _ = cv2.connectedComponentsWithStats((u8 > 0).astype(np.uint8), connectivity=8)
-        keep = np.zeros_like(u8, dtype=np.uint8)
-        for i in range(1, num):  # 0 is background
-            area = stats[i, cv2.CC_STAT_AREA]
-            if area >= int(min_size):
-                keep[labels == i] = 255
-        return keep > 0
+        from skimage import morphology
+    except ImportError:
+        morphology = None
+
+    if morphology is not None:
+        params = inspect.signature(morphology.remove_small_objects).parameters
+        if "max_size" in params:
+            return morphology.remove_small_objects(mask, max_size=keep_from - 1)
+        return morphology.remove_small_objects(mask, min_size=keep_from)
+
+    u8 = (mask.astype(np.uint8) * 255)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats((u8 > 0).astype(np.uint8), connectivity=8)
+    keep = np.zeros_like(u8, dtype=np.uint8)
+    for i in range(1, num):  # 0 is background
+        if stats[i, cv2.CC_STAT_AREA] >= keep_from:
+            keep[labels == i] = 255
+    return keep > 0
 
 def closing_bool(mask: np.ndarray, ksize: int) -> np.ndarray:
     try:

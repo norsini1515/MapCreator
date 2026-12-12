@@ -54,3 +54,27 @@ def test_steps_dir_follows_save_steps(tmp_path):
     assert cfg.steps_dir() is None
     cfg.save_steps = True
     assert cfg.steps_dir() == tmp_path / "generated" / "extract-sketch" / "steps" / "baseland_1"
+
+
+def test_remove_small_objects_keeps_exactly_min_size():
+    """Components of min_size pixels stay; smaller ones go (the old min_size meaning)."""
+    from mapcreator.extract.sketch.preprocess import remove_small_objects_bool
+
+    mask = np.zeros((20, 20), dtype=bool)
+    mask[1, 1:6] = True          # 5 pixels
+    mask[10, 1:5] = True         # 4 pixels
+    out = remove_small_objects_bool(mask, 5)
+    assert out[1, 1:6].all() and not out[10, 1:5].any()
+
+
+def test_remove_small_objects_without_scikit_image(monkeypatch):
+    """The OpenCV fallback keeps the same components."""
+    import sys
+    from mapcreator.extract.sketch.preprocess import remove_small_objects_bool
+
+    monkeypatch.setitem(sys.modules, "skimage", None)      # import fails
+    mask = np.zeros((20, 20), dtype=bool)
+    mask[1, 1:6] = True
+    mask[10, 1:5] = True
+    out = remove_small_objects_bool(mask, 5)
+    assert out[1, 1:6].all() and not out[10, 1:5].any()
