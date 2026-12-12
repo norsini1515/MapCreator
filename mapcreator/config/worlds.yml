@@ -10,7 +10,8 @@
 # CURRENT. Names match without regard to case.
 
 MAP_DATA: "C:/Users/nicho/Documents/World Building/map_data"
-CURRENT: Ettrial
+CURRENT: test
 
 worlds:
   Ettrial: "C:/Users/nicho/Documents/World Building/map_data/Ettrial"
+  test: C:/Users/nicho/Documents/World Building/map_data/test

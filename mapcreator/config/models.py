@@ -338,7 +338,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         crs=cfg.get_str("grid.CRS"),
         min_points=cfg.get_int("vectorize.MIN_POINTS"),
         min_area=cfg.get_float("vectorize.MIN_AREA"),
-        compute_extent_polygons=cfg.get_bool("sketch.COMPUTE_EXTENT_POLYGONS"),
+        compute_extent_polygons=cfg.get_bool("sketch.COMPUTE_EXTENT_POLYGONS"), #serves as a parity=0 (an ocean) background for the sketch
         add_parity=cfg.get_bool("sketch.ADD_PARITY"),
         verbose=p.verbose,
     )
