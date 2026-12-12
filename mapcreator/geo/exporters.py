@@ -30,6 +30,3 @@ def export_gdfs(gdf_dict: dict[str, gpd.GeoDataFrame], out_dir: Path, add_time_s
         export_gdf(gdf, out_dir / f"{name}.geojson", add_time_stamp=add_time_stamp)
         for name, gdf in gdf_dict.items()
     ]
-
-if __name__ == "__main__":
-    print(datetime.datetime.now().strftime("%m%d%Y_%H%M"))

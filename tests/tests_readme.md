@@ -12,6 +12,7 @@ pytest
 | `test_files.py`       | newest-file ranking, fetchables, deliverables |
 | `test_world.py`       | the worlds file, choosing a world, filling settings (and moving flat-layout files), per-file key checks, definition checks, `initialize_world()`, the world commands |
 | `test_pipeline.py`    | `init_pipeline_config()` end to end with the real stage files and a temporary world; runs read only the world; missing keys and files fail; only the stage's files are checked; run values |
+| `test_preprocess.py`  | sketch preprocessing on a small synthetic drawing: step images written to a folder, named by step; none without one |
 | `test_errors.py`      | `fail()`: exception types, chaining, the log record's line |
 | `conftest.py`         | `yaml_writer`: write a YAML file into a test folder |
 

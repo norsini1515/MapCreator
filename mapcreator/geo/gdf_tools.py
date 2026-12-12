@@ -25,14 +25,8 @@ def _ensure_crs(gdf, crs):
         return gdf.to_crs(crs)
     return gdf
 
-def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame], 
-               plot_column: str | None = None,
-            ) -> gpd.GeoDataFrame:
-    """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS.
-
-    plot_column : plot the merged frame by this column with matplotlib (needs
-                  a display); None (default) plots nothing.
-    """
+def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame]) -> gpd.GeoDataFrame:
+    """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS."""
 
     if isinstance(gdfs, gpd.GeoDataFrame):
         gdfs = [gdfs]
@@ -50,14 +44,6 @@ def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame],
     )
 
     logger.debug(f"Merged {len(valid_gdfs)} frames: {len(merged_gdf)} features, CRS {crs}, columns {merged_gdf.columns.tolist()}")
-
-    if plot_column is not None:
-        from matplotlib import pyplot as plt
-        if plot_column not in merged_gdf.columns:
-            logger.warn(f"plot_column '{plot_column}' not in columns; using '{merged_gdf.columns[0]}'.")
-            plot_column = merged_gdf.columns[0]
-        merged_gdf.plot(column=plot_column, legend=True)
-        plt.show()
 
     return merged_gdf
 

@@ -215,9 +215,14 @@ class ExtractConfig:
     compute_extent_polygons: bool = True
     add_parity: bool = True
 
-    # debugging: open a window per preprocessing step (needs a display).
-    # Separate from the log level; -v gives DEBUG logging, not windows.
-    show_steps: bool = False
+    # write each preprocessing step's image to steps_dir() (sketch.SAVE_STEPS)
+    save_steps: bool = False
+
+    def steps_dir(self) -> Path | None:
+        """Where step images go: <out_dir>/extract-sketch/steps/<image stem>/, or None when off."""
+        if not self.save_steps or self.out_dir is None or self.image is None:
+            return None
+        return self.out_dir / "extract-sketch" / "steps" / self.image.stem
   
 # class_id, class_def = class_cfg.resolve(section="terrain", parity="odd")
 # class_id -> 0
@@ -341,6 +346,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         min_area=cfg.get_float("vectorize.MIN_AREA"),
         compute_extent_polygons=cfg.get_bool("sketch.COMPUTE_EXTENT_POLYGONS"), #serves as a parity=0 (an ocean) background for the sketch
         add_parity=cfg.get_bool("sketch.ADD_PARITY"),
+        save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
     )
 
 

@@ -287,8 +287,9 @@ Conventions for `debug`:
 - **Cheap to skip.** The logger skips a call below its level before
   formatting, but an argument built before the call (an f-string over a big
   array) is still computed. Keep debug arguments to counts and small values.
-- **Not for display.** Anything that opens a window or plot has its own
-  option (`show_steps`, `plot_column`), separate from the level.
+- **Not for pictures.** Logging never opens a window or a plot. Images for
+  checking a stage are written to files under their own setting (for
+  example `sketch.SAVE_STEPS`), separate from the level.
 
 ### `configure` options
 

@@ -20,6 +20,12 @@ Clean up the processing half before building color (Wonderdraft) extraction:
    front (image to masks), shared back (masks to labeled vectors to rasters).
 7. **Color extraction** on top of that seam.
 
+## cli
+
+- Expected failures (a missing setting, an unknown world, a missing input)
+  print Typer's full traceback panel. Catch the package's own errors in the
+  entry point and print just the message (keep the traceback with `-v`).
+
 ## log
 
 - Buffer records logged before `configure()` (config resolution, choosing
@@ -58,10 +64,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   radius, ...), and `trace_centerline_from_file` has different defaults for
   the same values. Move them to a `preprocess:` section in `tuning.yml`, read
   through `ExtractConfig`; this is also what the tuner will edit.
-- **Step images.** `ExtractConfig.show_steps` (windows, off by default) has
-  no config key yet, and `show_step` saves images only when given an
-  `out_dir`, which no caller passes. Add a `sketch.SAVE_STEPS` setting that
-  writes each step's image to `generated/steps/` instead of showing it.
 - **Outputs as deliverables.** The workflow names its own files, deep in the
   code; vectors get timestamps while rasters overwrite. Declare outputs as
   deliverables in `stages/extract_sketch.yml` and name them in one place.
@@ -73,9 +75,14 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   or an array. Split into one function per input.
 - **Stale docs.** `workflow.py`'s module docstring describes an older design
   (ocean by flood fill, inland water split off); the code is parity-based.
-- **Dead code:** the unused argument of `_validate_output_dir_meta`,
-  commented-out `print`s, and `__main__` demo blocks in `workflow.py`,
-  `polygonize.py`, `contours.py`, `exporters.py`.
+- **Dead code:** the unused argument of `_validate_output_dir_meta`, and
+  commented-out `print`s.
+- `extract_image` is called without an output folder from inside
+  `extract_vectors`/`extract_all`, so the outline and filled-mask PNGs are
+  only written by `extract-image` (DEBUG shows "No output directory given").
+- `preprocess.remove_small_objects_bool` uses scikit-image's deprecated
+  `min_size`; switch to `max_size` (note: it removes objects smaller than
+  *or equal to* its value, so use `min_size - 1`).
 - Extraction should also write empty edit layers on the world grid, ready to
   draw into.
 - **color:** build color extraction (see `extract/color/color_readme.md`).
@@ -84,6 +91,10 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## vectorize
 
+- **Invalid geometry.** On Ettrial, 30 of 99 land shells (and 15 of 59
+  water shells) were invalid and needed `buffer(0)`. Find out why (likely
+  self-touching rings from the 1px outline or `CHAIN_APPROX_NONE` contours),
+  fix it at the source, and log what the repair changed.
 - `polygonize.py` imports `contours._cnt_coords`; make it public.
 
 ## geo
@@ -111,6 +122,16 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## tests
 
-- No tests yet for the pipeline stages. Start with small synthetic masks: an
+- Only preprocessing has a first test (`test_preprocess.py`). Start with small synthetic masks: an
   island, an island with a lake, an island in a lake in an island. They cover
   parity, holes and rasterization in seconds.
+
+## ideas
+
+Not tasks yet; worth keeping in mind.
+
+- **A shared report class.** `InitReport` (what initialize did) works well. A
+  generic `DataReport` base could give every stage the same shape: what went
+  in, what was made, counts kept and dropped, problems, and `lines()` for the
+  console and the log. `InitReport`, an `ExtractReport` and others would build
+  on it.

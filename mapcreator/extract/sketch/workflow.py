@@ -42,7 +42,6 @@ import numpy as np
 import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
-from matplotlib import pyplot as plt
 
 from .preprocess import process_image
 from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygons_to_gdf
@@ -135,7 +134,7 @@ def extract_image(
     land_mask, _ = process_image(
         src_path=image,
         out_path=outline_path,
-        show_steps=tracing_cfg.show_steps,
+        steps_dir=tracing_cfg.steps_dir(),
         output_file=write_outputs,
     )
 
@@ -468,6 +467,3 @@ def extract_all(
     # For now we only report raster outputs; vector files (even/odd) are
     # written by extract_vectors when outputs are enabled.
     return raster_paths
-
-if __name__ == "__main__":
-    print("This module is not intended to be run directly; please use it as part of the MapCreator package.")

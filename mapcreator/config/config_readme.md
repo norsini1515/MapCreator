@@ -85,7 +85,7 @@ lists**: each must exist, and have every key its template file has. So
 | | `grid` | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX`: the world grid every layer lives on |
 | | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `dirs.sources.sketches` |
 | `tuning.yml` | `vectorize` | `MIN_AREA`, `MIN_POINTS` |
-| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY` |
+| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`) |
 | `directories.yml` | `dirs` | the folder structure: sections `world` and `sources` (see `environ/directory_management/`) |
 
 ## models.py

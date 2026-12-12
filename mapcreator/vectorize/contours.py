@@ -29,7 +29,6 @@ logger = log.getLogger(__name__)
 __all__ = [
     "ContourTree",
     "extract_contour_tree",
-    "contour_tree_diagnostics"
 ]
 
 # Alias for clarity. Each OpenCV contour is (N, 1, 2) int array of xy pairs.
@@ -99,7 +98,7 @@ def _compute_children(hier: np.ndarray) -> List[List[int]]:
             child = hier[child, 0]  # next sibling
     return children
 
-def extract_contour_tree(mask: np.ndarray, *, plot: bool = False) -> ContourTree:
+def extract_contour_tree(mask: np.ndarray) -> ContourTree:
     """
     Extract the full contour tree from a binary mask.
 
@@ -107,8 +106,6 @@ def extract_contour_tree(mask: np.ndarray, *, plot: bool = False) -> ContourTree
     ----------
     mask : np.ndarray
         Binary-ish mask. Any nonzero is treated as foreground.
-    plot : bool
-        If True, draw the tree with matplotlib (needs a display).
     Returns
     -------
     ContourTree
@@ -136,78 +133,9 @@ def extract_contour_tree(mask: np.ndarray, *, plot: bool = False) -> ContourTree
     by_depth = np.bincount(np.asarray(depths)).tolist() if depths else []
     logger.debug(f"Contour tree: {len(contours)} contours, max depth {max(depths)}, per depth {by_depth}")
 
-    if plot:
-        _plot_contour_tree(tree)
-
     return tree
 
 def _cnt_coords(cnt: Contour) -> List[Tuple[int, int]]:
     """Convenience: return a simple list of (x, y) from an OpenCV contour."""
     # cnt has shape (N,1,2)
     return [(int(x), int(y)) for x, y in cnt[:, 0, :]]
-
-def _plot_contour_tree(tree: ContourTree, ax=None):
-    """Visualize the contour tree over a blank canvas, color-coded by depth."""
-    import matplotlib.pyplot as plt
-    import matplotlib.cm as cm
-    from matplotlib.colors import Normalize
-
-    if ax is None:
-        fig, ax = plt.subplots()
-
-    max_depth = max(tree.depth) if tree.depth else 0
-    norm = Normalize(vmin=0, vmax=max_depth)
-    cmap = cm.get_cmap("viridis", max_depth + 1)
-
-    for i, cnt in enumerate(tree.contours):
-        d = tree.depth[i]
-        color = cmap(norm(d))
-        pts = cnt[:, 0, :]
-        ax.plot(pts[:, 0], pts[:, 1], color=color, label=f"Depth {d}")
-
-    ax.set_aspect("equal")
-    ax.invert_yaxis()
-    ax.set_title("Contour Tree Visualization")
-    if max_depth > 0:
-        sm = cm.ScalarMappable(cmap=cmap, norm=norm)
-        sm.set_array([])
-        plt.colorbar(sm, ax=ax, label="Depth")
-    plt.show()
-
-def contour_tree_diagnostics(tree: ContourTree):
-    # from matplotlib.patches import Polygon
-    from shapely.geometry import Polygon
-    
-    print("Contour Tree Diagnostics:")
-    print(f"Registered {len(tree.contours)} contours from test image.")
-    print("Contour details:")
-    print(" idx  depth  npts     area       role")
-    for i, cnt in enumerate(tree.contours):
-        n = len(cnt)
-        d = tree.depth[i]
-        shell = _cnt_coords(cnt)
-        area = abs(Polygon(shell).area)
-        print(f"idx={i:2d} depth={d} npts={n:4d} area={area:8.1f} role={'water-shell' if d%2 else 'land-shell'}")
-
-if __name__ == "__main__":
-    import matplotlib.pyplot as plt
-
-    # Simple test case
-    test_mask = np.zeros((200, 200), dtype="uint8")
-    cv2.rectangle(test_mask, (20, 20), (180, 180), 1, -1)  # big square
-    cv2.circle(test_mask, (60, 60), 30, 0, -1)             # hole
-    cv2.circle(test_mask, (140, 60), 20, 0, -1)            # hole
-    cv2.circle(test_mask, (100, 145), 40, 0, -1)           # hole
-    cv2.circle(test_mask, (100, 140), 15, 1, -1)           # island in hole
-
-    tree = extract_contour_tree(test_mask)
-
-    contour_tree_diagnostics(tree)
-
-    # Visualize
-    plt.imshow(test_mask, cmap="gray")
-    for i, cnt in enumerate(tree.contours):
-        pts = cnt[:, 0, :]
-        plt.plot(pts[:, 0], pts[:, 1], label=f"Depth {tree.depth[i]}")
-    plt.legend()
-    plt.show()

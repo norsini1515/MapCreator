@@ -88,9 +88,10 @@ All features gracefully fall back to core OpenCV implementations when missing.
 
 Debugging and reproducibility
 -----------------------------
-- `show_steps=True` opens a window per intermediate step (`show_step`), and
-    can save original-scale frames. It needs a display; it is off by default
-    and separate from the log level (-v gives DEBUG logging, not windows).
+- `steps_dir=<folder>` writes each intermediate step as a PNG there
+    (`save_step`), named by step: 01_grayscale.png, 04_threshold_pre_invert.png,
+    ... A run sets it from `sketch.SAVE_STEPS` (to generated/extract-sketch/steps/).
+    Nothing opens a window; the tuner app will replace these images.
 - Each step's parameters and a one-line summary are logged at DEBUG.
 - The fast path (`is_binary_image`) bypasses the pipeline for already binary
     inputs (white land, black ocean), preserving original data.
@@ -112,7 +113,7 @@ Example
                 out_path=Path(".../outline.png"),
                 invert_lines=True,
                 threshold_mode="otsu",
-                show_steps=False,
+                steps_dir=Path(".../steps"),   # or None: no step images
         )
 
 Tune parameters (thresholding, dilation/closing, spur pruning, bridging) to
@@ -130,42 +131,27 @@ from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display
 
 logger = log.getLogger(__name__)
 
-def show_step(title: str, 
-               img: np.ndarray, 
-               show_steps: bool, 
-               *, 
-               save: bool = False, 
-               max_w: int = 1280, 
-               max_h: int = 900, 
-               wait_ms: int = 0, 
-               out_dir: Path | None = None
-               ) -> None:
-    """Show an image scaled to fit on screen using a resizable window and optionally save the step.
-    Set wait_ms=0 to wait for a key; >0 waits that many milliseconds.
-    If save=True and out_dir is given, writes a PNG of the original-sized (non-resized) image there.
+def step_filename(title: str) -> str:
+    """A step image's file name from its title: '04 - Threshold (pre-invert)' -> '04_threshold_pre_invert.png'."""
+    return re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_") + ".png"
+
+
+def save_step(title: str, img: np.ndarray, steps_dir: Path | None) -> Path | None:
     """
-    if not show_steps:
-        return
+    Write one preprocessing step's image to `steps_dir` (original size, PNG).
+    Does nothing when steps_dir is None. These images are for checking what
+    the tuning parameters produce; the tuner app will replace them.
+    """
+    if steps_dir is None:
+        return None
     disp = to_u8_for_display(img)
     if disp is None:
-        return
-    # Optional save of original-scale frame
-    if save and out_dir is not None:
-        try:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            fname = re.sub(r"[^A-Za-z0-9._-]+", "_", title.strip()) + ".png"
-            write_image(out_dir / fname, to_u8_for_display(img), log=False)
-        except Exception as _e:
-            # Non-fatal: continue to display even if save fails
-            pass
-    h, w = disp.shape[:2]
-    scale = min(max_w / float(w), max_h / float(h), 1.0)
-    if scale < 1.0:
-        new_size = (int(w * scale), int(h * scale))
-        disp = cv2.resize(disp, new_size, interpolation=cv2.INTER_AREA)
-    cv2.namedWindow(title, cv2.WINDOW_NORMAL)
-    cv2.imshow(title, disp)
-    cv2.waitKey(wait_ms)
+        return None
+    path = steps_dir / step_filename(title)
+    write_image(path, disp, log=False)
+    logger.debug(f"Step image: {path.name}")
+    return path
+
 
 def remove_small_objects_bool(mask: np.ndarray, min_size: int) -> np.ndarray:
     """Remove connected components smaller than min_size from a boolean mask.
@@ -287,7 +273,7 @@ def fill_land_from_outline(
     *,
     dilate_ksize: int = 3,
     dilate_iter: int = 1,
-    show_steps: bool = False,
+    steps_dir: Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     From a 1px outline (True == line), produce a filled land mask (True == land).
@@ -304,7 +290,7 @@ def fill_land_from_outline(
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (int(dilate_ksize), int(dilate_ksize)))
         barrier = cv2.dilate(bool_to_u8(barrier), k, iterations=int(dilate_iter)) > 0
 
-    show_step("10a - Barrier For Fill (after dilation)", barrier, show_steps, save=True)
+    save_step("10a - Barrier For Fill (after dilation)", barrier, steps_dir)
 
     # 2) Free space is everything that's not a barrier
     free_u8 = np.where(barrier, 0, 255).astype(np.uint8)
@@ -327,12 +313,12 @@ def fill_land_from_outline(
     for x, y in seeds:
         seed_fill(x, y)
 
-    show_step("10b - Flooded Ocean (128)", flood, show_steps, save=True)
+    save_step("10b - Flooded Ocean (128)", flood, steps_dir)
 
     ocean = flood == 128
     land = flood == 255
 
-    show_step("10c - Land Mask (filled)", land, show_steps, save=True)
+    save_step("10c - Land Mask (filled)", land, steps_dir)
     return barrier, ocean, land
 
 def trace_centerline_from_file(
@@ -352,7 +338,7 @@ def trace_centerline_from_file(
     pre_dilate_iter: int = 0,                 # 0=disable; try 1
     bridge_endpoints_radius: int = 0,         # 0=disable; try 4-6
     bridge_max_links: int = 1,
-    show_steps: bool = False,
+    steps_dir: Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Create a 1px centerline outline from a hand-drawn raster and return the image data.
     Parameters
@@ -374,8 +360,8 @@ def trace_centerline_from_file(
         If True, prune short spurs from skeleton.
     spur_iterations : int
         Number of iterations to prune spurs.
-    show_steps : bool
-        If True, display intermediate steps.
+    steps_dir : Path | None
+        Folder to write each intermediate step's image to; None writes none.
     
     Returns
     -------
@@ -396,19 +382,19 @@ def trace_centerline_from_file(
     gray = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
     if gray is None:
         raise FileNotFoundError(img_path)
-    show_step("01 - Grayscale", gray, show_steps, save=True)
+    save_step("01 - Grayscale", gray, steps_dir)
         
     # Apply Gaussian blur if specified
     if isinstance(gaussian_blur_ksize, int) and gaussian_blur_ksize >= 3 and gaussian_blur_ksize % 2 == 1:
         gray = cv2.GaussianBlur(gray, (gaussian_blur_ksize, gaussian_blur_ksize), 0)
         logger.setting_config(f"Gaussian blur k={gaussian_blur_ksize}")
-        show_step("02 - After Blur", gray, show_steps, save=True)
+        save_step("02 - After Blur", gray, steps_dir)
     
     # Adjust contrast
     if isinstance(contrast, (int, float)) and contrast != 1.0:
         gray = cv2.convertScaleAbs(gray, alpha=float(contrast), beta=0)
         logger.setting_config(f"Contrast alpha={contrast}")
-        show_step("03 - After Contrast", gray, show_steps, save=True)
+        save_step("03 - After Contrast", gray, steps_dir)
     else:
         logger.setting_config("Contrast: unchanged (1.0)")
 
@@ -428,12 +414,12 @@ def trace_centerline_from_file(
         else:
             logger.setting_config(f"Otsu's threshold value: {t_used}")
     logger.debug(f"Threshold: {float((binimg > 0).mean()):.1%} of pixels above {t_used}")
-    show_step("04 - Threshold (pre-invert)", binimg, show_steps, save=True)
+    save_step("04 - Threshold (pre-invert)", binimg, steps_dir)
     
     if invert_lines:
         binimg = 255 - binimg
         logger.setting_config("Invert lines: True (strokes become foreground)")
-        show_step("05 - Threshold (final polarity)", binimg, show_steps, save=True)
+        save_step("05 - Threshold (final polarity)", binimg, steps_dir)
 
     mask = u8_to_bool(binimg)
 
@@ -442,12 +428,12 @@ def trace_centerline_from_file(
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (int(pre_dilate_ksize), int(pre_dilate_ksize)))
         mask = cv2.dilate(bool_to_u8(mask), k, iterations=int(pre_dilate_iter)) > 0
         logger.setting_config(f"Pre-dilate k={pre_dilate_ksize}, iter={pre_dilate_iter}")
-        show_step("05a - After Pre-Dilate", mask, show_steps, save=True)
+        save_step("05a - After Pre-Dilate", mask, steps_dir)
     
     if close_ksize and close_ksize >= 3:
         mask = closing_bool(mask, int(close_ksize))
         logger.setting_config(f"Closing k={close_ksize}")
-        show_step("06 - After Closing", mask, show_steps, save=True)
+        save_step("06 - After Closing", mask, steps_dir)
 
     if min_stroke_pixels and min_stroke_pixels > 0:
         before = int(mask.sum())
@@ -455,16 +441,16 @@ def trace_centerline_from_file(
         after = int(mask.sum())
         logger.setting_config(f"Removed small objects: {max(0, before - after)} pixels")
         
-        show_step("07 - After Remove Small Objects", mask, show_steps, save=True)
+        save_step("07 - After Remove Small Objects", mask, steps_dir)
 
     skel = skeletonize_bool(mask)
-    show_step("08 - Skeleton", skel, show_steps, save=True)
+    save_step("08 - Skeleton", skel, steps_dir)
 
     # Optional: bridge close endpoints on the skeleton to improve connectivity
     if isinstance(bridge_endpoints_radius, int) and bridge_endpoints_radius > 0:
         skel = bridge_endpoints(skel, radius=int(bridge_endpoints_radius), max_links_per_node=int(max(1, bridge_max_links)))
         logger.setting_config(f"Bridged endpoints within r={bridge_endpoints_radius}, max_links={bridge_max_links}")
-        show_step("08a - After Bridge Endpoints", skel, show_steps, save=True)
+        save_step("08a - After Bridge Endpoints", skel, steps_dir)
     # import sys
     # sys.exit(f"Debug exit after skeletonization")
     if prune_spurs:
@@ -479,13 +465,11 @@ def trace_centerline_from_file(
             u8[endpoints] = 0
         skel = u8 > 0
         logger.setting_config("Pruned short spurs")
-        show_step("09 - After Spur Prune", skel, show_steps, save=True)
+        save_step("09 - After Spur Prune", skel, steps_dir)
 
     out = bool_to_u8(skel)
     logger.debug(f"Outline: {int(skel.sum())} centerline pixels")
-    show_step("10 - Final Outline (computed)", out, show_steps, save=True)
-    if show_steps:  # windows were opened; close them
-        cv2.destroyAllWindows()
+    save_step("10 - Final Outline (computed)", out, steps_dir)
 
     return out, skel
 
@@ -494,17 +478,17 @@ def fill_outline_mask(
     *,
     fill_dilate_ksize: int = 3,
     fill_dilate_iter: int = 1,
-    show_steps: bool = False,
+    steps_dir: Path | None = None,
 ) -> np.ndarray:
     """Fill land from a 1px skeleton outline and return the boolean mask."""
     _, _, land_mask = fill_land_from_outline(
         skel,
         dilate_ksize=int(fill_dilate_ksize),
         dilate_iter=int(fill_dilate_iter),
-        show_steps=show_steps,
+        steps_dir=steps_dir,
     )
     logger.debug(f"Land mask: {float(land_mask.mean()):.1%} of pixels are land")
-    show_step("10d - Final Land (computed)", land_mask, show_steps, save=True)
+    save_step("10d - Final Land (computed)", land_mask, steps_dir)
     return land_mask
 
 def process_image(
@@ -526,7 +510,7 @@ def process_image(
         threshold_mode: str = "manual",
         manual_threshold: int | None = 112,
         threshold_offset: int = 0,
-        show_steps: bool = False,
+        steps_dir: Path | None = None,
         # Fill parameters
         fill_dilate_ksize: int = 1,
         fill_dilate_iter: int = 2,
@@ -553,7 +537,7 @@ def process_image(
     # skip centerline tracing and treat it as the filled land mask.
     try:
         _gray_probe = cv2.imread(str(src_path), cv2.IMREAD_GRAYSCALE)
-        show_step("Probe Source Image", _gray_probe, show_steps, save=False)
+        save_step("00 - Source", _gray_probe, steps_dir)
     except Exception as e:
         logger.error(f"Failed to read source image {src_path}: {e}")
         raise ImportError(f"Failed to read source image {src_path}: {e}")
@@ -588,7 +572,7 @@ def process_image(
             threshold_mode=threshold_mode,
             manual_threshold=manual_threshold,
             threshold_offset=threshold_offset,
-            show_steps=show_steps, # show intermediate steps in windows
+            steps_dir=steps_dir,
         )
         if output_file and out_path is not None:
             write_image(out_path, outline_u8, message="Wrote centerline outline")
@@ -603,7 +587,7 @@ def process_image(
             outline,
             fill_dilate_ksize=fill_dilate_ksize,
             fill_dilate_iter=fill_dilate_iter,
-            show_steps=show_steps,
+            steps_dir=steps_dir,
         )
         if output_file and out_path is not None:
             filled_out = out_path.with_name(out_path.stem + "_filled.png")
