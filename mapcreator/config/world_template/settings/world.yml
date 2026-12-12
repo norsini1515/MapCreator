@@ -11,5 +11,5 @@ grid:                                 # the world grid every layer lives on
   XMAX: 1000
   YMAX: 1000
 
-sources:                              # file patterns in <WORLD_ROOT>/sources; newest match wins
-  SKETCH_GLOB: "sketch_*.png"
+sources:                              # file patterns for source art; newest match wins
+  SKETCH_GLOB: "sketch_*.png"         # in dirs.sources.sketches

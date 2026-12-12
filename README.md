@@ -58,9 +58,10 @@ and where new ones go (`MAP_DATA`), are in `mapcreator/config/worlds.yml`;
   logs/        run logs, one folder per command, one file per run
 ```
 
-Settings are YAML. The repo holds the starting settings (`mapcreator/config/global/`
-and `defaults/`) and one inputs file per command group (`config/stages/`); each
-world holds its own copy of the settings, and runs read only that. See
+Settings are YAML. The repo holds the files every world starts from
+(`mapcreator/config/world_template/`) and one inputs file per command group
+(`config/stages/`), which lists the world files it uses. Each world holds its
+own copy, and runs read only that. See
 `mapcreator/config/config_readme.md` and `mapcreator/world/world_readme.md`.
 
 Open work is tracked in `TODOS.md`.

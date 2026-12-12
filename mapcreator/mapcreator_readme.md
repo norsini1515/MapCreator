@@ -22,7 +22,7 @@ The package is laid out by pipeline stage, so folders follow the data:
   resolves the stage's YAML, builds the world's
   folders, configures logging once, and finds the input files.
 - **Settings live in YAML, and each world has its own.** The repo's
-  `config/global/` and `config/defaults/` are copied into a world by
+  `config/world_template/` is copied into a world by
   `mapc initialize`; runs read only the world's copy, plus one inputs file per
   stage in `config/stages/`. Code reads them through the
   run's `InputConfig` (`p.cfg.get_float("vectorize.MIN_AREA")`), never raw dicts.

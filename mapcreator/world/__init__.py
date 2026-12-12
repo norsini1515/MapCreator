@@ -19,7 +19,7 @@ from .registry import (
     resolve_world,
     set_current,
 )
-from .settings import check_definitions, default_keys, missing_default_keys, plan_world_settings
+from .settings import check_definitions, check_world_settings, plan_world_settings, template_files
 from .initialize import InitReport, initialize_world
 
 __all__ = [
@@ -32,8 +32,8 @@ __all__ = [
     "resolve_world",
     "set_current",
     "check_definitions",
-    "default_keys",
-    "missing_default_keys",
+    "check_world_settings",
+    "template_files",
     "plan_world_settings",
     "initialize_world",
     "InitReport",

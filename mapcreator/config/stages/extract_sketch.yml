@@ -3,14 +3,19 @@
 # extract-all, extract-image, extract-vector, extract-raster.
 #
 # WORLD_ROOT is the chosen world's folder (--world, MAPC_WORLD, or CURRENT in
-# config/worlds.yml). Runs read only the world's own settings, which
-# `mapc initialize` copies from the repo. This file adds what the stage itself
-# owns (its files) and overrides the world's files.
+# config/worlds.yml). The stage reads only the world's own files, listed here;
+# `mapc initialize` copies them from config/world_template/. Later files win,
+# and this file wins over all of them.
 
 include:
-  - ${WORLD_ROOT}/config/*.yml
+  - ${WORLD_ROOT}/config/settings/directories.yml      # folder layout
+  - ${WORLD_ROOT}/config/settings/run.yml              # logging
+  - ${WORLD_ROOT}/config/settings/world.yml            # name, grid, source patterns
+  - ${WORLD_ROOT}/config/settings/tuning.yml           # vectorize, sketch
+  - ${WORLD_ROOT}/config/definitions/class_registry.yml
+  - ${WORLD_ROOT}/config/definitions/class_run_scheme.yml
 
 fetchables:
   - name: sketch_image                # newest match wins (by version, then date in the name)
     glob: "${sources.SKETCH_GLOB}"
-    location: "${dirs.world.sources}"
+    location: "${dirs.sources.sketches}"

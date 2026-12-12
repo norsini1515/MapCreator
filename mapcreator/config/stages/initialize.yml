@@ -1,6 +1,12 @@
 # initialize.yml
-# Inputs for `mapc initialize`: the world's own settings and nothing else. The
-# run creates the world's folder layout and logs to <world>/logs/initialize/.
+# Inputs for `mapc initialize`: every file a world holds, so the run checks
+# all of them, creates the world's folder layout and logs to
+# <world>/logs/initialize/.
 
 include:
-  - ${WORLD_ROOT}/config/*.yml
+  - ${WORLD_ROOT}/config/settings/directories.yml
+  - ${WORLD_ROOT}/config/settings/run.yml
+  - ${WORLD_ROOT}/config/settings/world.yml
+  - ${WORLD_ROOT}/config/settings/tuning.yml
+  - ${WORLD_ROOT}/config/definitions/class_registry.yml
+  - ${WORLD_ROOT}/config/definitions/class_run_scheme.yml

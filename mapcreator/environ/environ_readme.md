@@ -67,24 +67,36 @@ the parser as a base value under every file:
 `init_pipeline_config(..., world_root=...)`. The CLI picks the world (see
 `world/world_readme.md`). Any file can still set `WORLD_ROOT` and win.
 
-`init_pipeline_config(..., required_keys=...)` fails the build, before
-anything is written, if the resolved config lacks any of those dotted keys.
-The CLI passes every key the repo's default files define.
+Two more hooks on `init_pipeline_config`:
+
+* `validate=` is called with the resolved config before anything is written
+  (folders, log file). The CLI passes `world.settings.check_world_settings`,
+  which checks each world file the stage read has every key its template has.
+* `missing_hint=` is added to the error when an included file is missing.
+
+The resolved `InputConfig` lists every YAML file read, in order, as
+`cfg.sources`; that is how the check knows which world files a stage used.
 
 ## Inputs files
 
-Each stage has one inputs file under `mapcreator/config/stages/`. It includes
-the world's settings, then adds only what the stage owns (its files):
+Each stage has one inputs file under `mapcreator/config/stages/`. It lists
+the world files it uses, one by one, then adds only what the stage owns (its
+files):
 
 ```yaml
 # stages/extract_sketch.yml
 include:
-  - ${WORLD_ROOT}/config/*.yml        # every setting the world runs with
+  - ${WORLD_ROOT}/config/settings/directories.yml
+  - ${WORLD_ROOT}/config/settings/run.yml
+  - ${WORLD_ROOT}/config/settings/world.yml
+  - ${WORLD_ROOT}/config/settings/tuning.yml
+  - ${WORLD_ROOT}/config/definitions/class_registry.yml
+  - ${WORLD_ROOT}/config/definitions/class_run_scheme.yml
 
 fetchables:
   - name: sketch_image
     glob: "${sources.SKETCH_GLOB}"
-    location: "${dirs.world.sources}"
+    location: "${dirs.sources.sketches}"
 ```
 
 ### Include paths
@@ -96,7 +108,7 @@ including file's folder; an absolute path is used as is.
   are known when it is read: values from files earlier in the same include
   list, from the including file itself, from every file that includes it, and
   from the base values. Outer files win, as in the merge, so a local file can
-  change `WORLD_ROOT` and the stage's `${WORLD_ROOT}/config/*.yml` follows. A value
+  change `WORLD_ROOT` and every `${WORLD_ROOT}/...` include follows. A value
   that isn't known yet fails and names itself; `${dirs.*}` is not available.
 * **Globs.** A path with `*`, `?` or `[` includes every matching file, in name
   order, and matching nothing is fine. A plain path must exist.
@@ -219,5 +231,3 @@ theirs.
 | `tests/test_errors.py` | `fail()`: exception types, chaining, the log record's line |
 
 `pytest` from the repo root runs everything.
-
-Open work: [TODOS.md, environ](../../TODOS.md#environ).

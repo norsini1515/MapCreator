@@ -1,10 +1,13 @@
 # edit.yml
 # Inputs for the commands that change existing class rasters: recolor, paint.
 # They take their raster and polygon paths as arguments; this gives them the
-# world's settings, its layout, the class registry and a run log.
+# world's layout, a run log and the class registry.
 #
 # WORLD_ROOT is the chosen world's folder (--world, MAPC_WORLD, or CURRENT in
-# config/worlds.yml). Runs read only the world's own settings.
+# config/worlds.yml). The stage reads only the world's own files, listed here.
 
 include:
-  - ${WORLD_ROOT}/config/*.yml
+  - ${WORLD_ROOT}/config/settings/directories.yml
+  - ${WORLD_ROOT}/config/settings/run.yml
+  - ${WORLD_ROOT}/config/settings/world.yml
+  - ${WORLD_ROOT}/config/definitions/class_registry.yml

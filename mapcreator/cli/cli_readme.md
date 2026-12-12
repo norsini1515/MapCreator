@@ -65,7 +65,8 @@ logger once:
 - `recolor` and `paint` take labels and colors from the class registry unless
   `--config` points at a YAML with `classes` (label -> id) and `colors`
   (id -> color) per schema.
-- `start_run` checks that the world has every setting the repo's defaults
-  define, and fails naming the missing ones (fix: `mapc initialize <world>`).
+- `start_run` checks each world file the stage lists: it must exist and have
+  every key its template has. Otherwise the run fails, naming what's missing
+  (fix: `mapc initialize <world>`).
 - Errors before logging is configured (a bad YAML, an unknown reference) show as
   a Python traceback with the message at the bottom.

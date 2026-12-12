@@ -10,11 +10,24 @@ that changes disk lives in builder.py.
     dirs.resolve("${dirs.world.generated}/rasters/base.tif")
     dirs.build_directories()    # make disk match the layout
 
-The `dirs` section holds sections (world, ...): lists of entries with a name,
-a dir and an optional parent in the same list. No parent means a root, and
-`dir` is an absolute path; otherwise `dir` is one folder name under the
-parent. A section becomes `dirs.<section>`; each entry becomes an attribute
-on it.
+The `dirs` section holds sections (world, sources, ...): lists of entries
+with a name, a dir and an optional parent in the same list. No parent means
+a root; otherwise `dir` is one folder name under the parent. A section
+becomes `dirs.<section>`; each entry becomes an attribute on it.
+
+A root's `dir` is an absolute path, or a folder of an earlier section, so a
+section can hang off another without repeating its path:
+
+    dirs:
+      world:
+        - {name: root,    dir: "${WORLD_ROOT}"}
+        - {name: sources, parent: root, dir: sources}
+      sources:
+        - {name: root,     dir: "${world.sources}"}     # dirs.sources.root == dirs.world.sources
+        - {name: sketches, parent: root, dir: sketches}
+
+The reference may be followed by more path ("${world.sources}/art"), and may
+be written in full (${dirs.world.sources}). Sections are built in file order.
 
 mapcreator.environ.directory_management.directory_config
 """
@@ -37,6 +50,7 @@ logger = log.getLogger(__name__)
 
 _IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _REF = re.compile(r"\$\{(?:dirs\.)?([A-Za-z]\w*)\.([A-Za-z]\w*)\}")   # ${section.name} or ${dirs.section.name}
+_ROOT_REF = re.compile(r"^" + _REF.pattern + r"(?P<rest>(?:[/\\].*)?)$")      # a root dir: a reference, then optional path
 
 
 class Entry(NamedTuple):
@@ -97,8 +111,12 @@ class DirectoryConfig:
                 fail(logger, f"{where}: name '{e['name']}' must be an identifier (it becomes dirs.{section}.<name>).")
             if e["name"] in by_name:
                 fail(logger, f"Duplicate entry name '{e['name']}' in dirs.{section}.")
-            if "${" in e["dir"]:
-                fail(logger, f"{where}: unresolved placeholder in dir {e['dir']!r}.")
+            if "${" in e["dir"] and (e.get("parent") is not None or not _ROOT_REF.match(e["dir"])):
+                fail(
+                    logger,
+                    f"{where}: unresolved placeholder in dir {e['dir']!r} "
+                    f"(only a root's dir may name another section's folder, as ${{section.name}}).",
+                )
             by_name[e["name"]] = e
         return by_name
 
@@ -118,9 +136,7 @@ class DirectoryConfig:
             e = by_name[name]
             is_root = e.get("parent") is None
             if is_root:
-                path = Path(e["dir"])
-                if not path.is_absolute():
-                    fail(logger, f"{section}.{name}: a root entry's dir must be an absolute path (got {e['dir']!r}).")
+                path = self.root_path(section, name, e["dir"])
             else:
                 if e["parent"] not in by_name:
                     fail(logger, f"{section}.{name}: unknown parent '{e['parent']}' (parents must be in dirs.{section}).")
@@ -138,6 +154,30 @@ class DirectoryConfig:
         for name in by_name:
             path_of(name)
         setattr(self, section, SimpleNamespace(**built))
+
+    def root_path(self, section: str, name: str, dir_value: str) -> Path:
+        """
+        A root's path: its absolute dir, or the folder of an earlier section it
+        names (${section.name}, optionally followed by more path).
+        """
+        m = _ROOT_REF.match(dir_value)
+        if m is None:
+            path = Path(dir_value)
+            if not path.is_absolute():
+                fail(logger, f"{section}.{name}: a root entry's dir must be an absolute path or ${{section.name}} (got {dir_value!r}).")
+            return path
+        key = f"{m.group(1)}.{m.group(2)}"
+        if m.group(1) == section:
+            fail(logger, f"{section}.{name}: a root can't hang off its own section ({dir_value!r}); use parent: instead.")
+        if key not in self._paths:
+            fail(
+                logger,
+                f"{section}.{name}: {dir_value!r} names no folder of an earlier section "
+                f"(sections are built in file order; known: {sorted(self._paths)}).",
+                KeyError,
+            )
+        rest = m.group("rest").lstrip("/\\")
+        return self._paths[key] / rest if rest else self._paths[key]
 
     # -- references ------------------------------------------------------------
 

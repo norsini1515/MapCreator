@@ -22,7 +22,8 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## config
 
-- More definitions in `config/global/`: palettes, terrain types, climate types.
+- More definitions in `config/world_template/definitions/`: palettes, terrain
+  types, climate types.
 - `ClassConfig` in `models.py` prints its defines with `print()`; use the log
   or drop it.
 
@@ -36,13 +37,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   keep a record of which keys came from the defaults, so a key the repo later
   removes is called out as removable while the world's own keys stay quiet.
 - A key copied in at the very top of a world file gets no blank line after it.
-
-## environ
-
-- A `dirs` section's root can't point into another section (`parent:` must be
-  in the same section, and a root's `dir` is taken literally). Allow a
-  cross-section parent (`parent: world.sources`) so a section like `sources`
-  can hang off `dirs.world.sources` without repeating its path.
 
 ## extract
 

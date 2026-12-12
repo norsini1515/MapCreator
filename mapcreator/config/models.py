@@ -5,7 +5,7 @@ access); this module turns the resolved values into dataclasses the pipeline
 works with:
 
 - ClassRegistry, RunSchemeConfig, ClassConfig: classes and colors per schema
-  (the world's class_registry.yml and class_run_scheme.yml, copied from config/global/)
+  (the world's definitions/class_registry.yml and class_run_scheme.yml, copied from config/world_template/)
 - ExtractConfig: one sketch extraction run (config/stages/extract_sketch.yml)
 
 Entry points: class_config_from_input(cfg) and extract_config_from_pipeline(p).
@@ -309,7 +309,7 @@ def class_config_from_input(cfg: InputConfig, *, validate: bool = True) -> Class
 
     Both come from global definition files a stage includes
     (the world's class_registry.yml and class_run_scheme.yml, which
-    `mapc initialize` copies from config/global/).
+    `mapc initialize` copies from config/world_template/definitions/).
     """
     for key in ("classes", "run_scheme"):
         if key not in cfg:

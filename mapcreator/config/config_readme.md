@@ -1,7 +1,7 @@
 # config
 
-The settings every world starts from, the worlds file, the stage inputs, and
-the models that turn settings into dataclasses. Reading YAML (includes,
+What every world starts from, which worlds exist, what each command reads,
+and the models that turn settings into dataclasses. Reading YAML (includes,
 `${...}` references, typed access) is `mapcreator/environ`'s job; worlds and
 copying settings into them are `mapcreator/world`'s.
 
@@ -9,59 +9,84 @@ copying settings into them are `mapcreator/world`'s.
 
 ```
 config/
-├── models.py              dataclasses for the class system and a sketch run, and their builders
-├── worlds.yml             the known worlds, MAP_DATA and the default world (see world/world_readme.md)
-├── global/                definitions: copied into every world
-│   ├── class_registry.yml   class IDs, names, colors and parameters per schema
-│   └── class_run_scheme.yml how contour parity (odd/even) maps to class IDs per schema
-├── defaults/              starting settings: copied into every world
-│   ├── directories.yml    the world folder structure under WORLD_ROOT
-│   ├── run.yml            logging
-│   ├── world.yml          name, grid extent and CRS, source file patterns
-│   └── tuning.yml         stage tuning: vectorize, sketch
-└── stages/                one inputs file per command group
-    ├── initialize.yml     initialize
-    ├── extract_sketch.yml extract-all, extract-image, extract-vector, extract-raster
-    └── edit.yml           recolor, paint
+├── models.py                  dataclasses for the class system and a sketch run, and their builders
+├── worlds.yml                 the known worlds, MAP_DATA and the default world
+├── stages/                    one inputs file per command group; lists the world files it uses
+│   ├── initialize.yml         initialize (every world file)
+│   ├── extract_sketch.yml     extract-all, extract-image, extract-vector, extract-raster
+│   └── edit.yml               recolor, paint
+└── world_template/            what `mapc initialize` copies into <world>/config/
+    ├── definitions/           what things are
+    │   ├── class_registry.yml   class IDs, names, colors, roles per schema
+    │   └── class_run_scheme.yml contour parity (even/odd) -> class ID per schema
+    └── settings/              how this world is set up and tuned
+        ├── directories.yml    the world folder structure under WORLD_ROOT
+        ├── run.yml            logging
+        ├── world.yml          name, grid extent and CRS, source file patterns
+        └── tuning.yml         stage tuning: vectorize, sketch
 ```
 
 ## Where settings live
 
-| Kind | In the repo | In a world |
+| What | In the repo | In a world |
 |------|-------------|------------|
-| **Definitions** (classes, run scheme; later palettes, terrain and climate types) | `config/global/`: the source | `<world>/config/`: the copy runs use |
-| **Defaults** (layout, logging, extent, tuning) | `config/defaults/`: the source | `<world>/config/`: the copy runs use |
-| **Stage inputs** (what a command reads and writes) | `config/stages/` | |
-| **Which worlds exist** | `config/worlds.yml` | |
+| **Definitions** (classes, run scheme; later palettes, terrain and climate types) | `world_template/definitions/` | `<world>/config/definitions/` |
+| **Settings** (layout, logging, extent, tuning) | `world_template/settings/` | `<world>/config/settings/` |
+| **What a command reads** | `stages/` | |
+| **Which worlds exist** | `worlds.yml` | |
 
-`mapc initialize <name>` copies `global/` and `defaults/` into the world's
-`config/` folder (one flat folder) and later adds new keys to it. Runs never
-read `global/` or `defaults/`; they are where new keys come from and the list
-of keys a world must have.
+A world's `config/` mirrors the template folder for folder.
+`mapc initialize <name>` copies the template in and later adds new keys to
+it. Runs never read the template: it is where new keys come from, and what a
+run checks the world's files against.
 
 ## How a run's settings come together
 
-```
-stages/<stage>.yml
-  include: ${WORLD_ROOT}/config/*.yml   the world's settings, every file, by name
-  + the stage's own files (fetchables, deliverables)
+A stage file lists the world files it uses, one by one:
+
+```yaml
+# stages/extract_sketch.yml
+include:
+  - ${WORLD_ROOT}/config/settings/directories.yml
+  - ${WORLD_ROOT}/config/settings/run.yml
+  - ${WORLD_ROOT}/config/settings/world.yml
+  - ${WORLD_ROOT}/config/settings/tuning.yml
+  - ${WORLD_ROOT}/config/definitions/class_registry.yml
+  - ${WORLD_ROOT}/config/definitions/class_run_scheme.yml
+
+fetchables:
+  - name: sketch_image
+    glob: "${sources.SKETCH_GLOB}"
+    location: "${dirs.sources.sketches}"
 ```
 
-`WORLD_ROOT` is the chosen world's folder, handed to the parser by the CLI. A
-local inputs file that includes a stage and sets `WORLD_ROOT` itself wins over
-the chosen world.
+Later includes override earlier ones, and the stage file overrides them all.
+`WORLD_ROOT` is the chosen world's folder, handed in by the CLI; a local
+inputs file that includes a stage and sets `WORLD_ROOT` itself wins.
 
-## Settings in `defaults/`
+Before anything is written, the run checks **only the files its stage
+lists**: each must exist, and have every key its template file has. So
+`edit`, which doesn't list `tuning.yml`, isn't stopped by a missing tuning key.
+
+## Which stage reads what
+
+| Stage | directories | run | world | tuning | class_registry | class_run_scheme |
+|-------|:-:|:-:|:-:|:-:|:-:|:-:|
+| `initialize` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `extract_sketch` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `edit` | ✓ | ✓ | ✓ | | ✓ | |
+
+## Keys in `world_template/settings/`
 
 | File | Section | Keys |
 |------|---------|------|
 | `run.yml` | `run` | `VERBOSE`, `LOG_DIR`, `LOG_FILE`, `LOG_FILE_FORMAT` |
 | `world.yml` | `world` | `NAME` (logs and log file names) |
 | | `grid` | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX`: the world grid every layer lives on |
-| | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `<WORLD_ROOT>/sources` |
+| | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `dirs.sources.sketches` |
 | `tuning.yml` | `vectorize` | `MIN_AREA`, `MIN_POINTS` |
 | | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY` |
-| `directories.yml` | `dirs` | the world folder structure (see `environ/directory_management/`) |
+| `directories.yml` | `dirs` | the folder structure: sections `world` and `sources` (see `environ/directory_management/`) |
 
 ## models.py
 
@@ -77,14 +102,17 @@ the chosen world.
 
 ## What to know before jumping in
 
-- A file in `global/` and one in `defaults/` can't share a name: a world's
-  `config/` holds one of each.
-- Adding a setting: add it to the right file in `defaults/` (or `global/`),
-  then `mapc initialize <world>` adds it to each world. Until then, runs on
-  that world fail and name the missing key.
+- **Adding a setting:** add it to the right template file, then
+  `mapc initialize <world>` adds it to each world. Until then, runs of a
+  stage that lists that file fail and name the missing key.
+- **Adding a template file:** put it in `definitions/` or `settings/`, list it
+  in the stages that need it, then `mapc initialize` copies it into each world.
+- **New directory entries** in an existing section aren't added to existing
+  worlds (sections are lists, and lists aren't merged); a new section is. See
+  [TODOS.md, world](../../TODOS.md#world).
 - The registry is the backbone of the class system: a class is an ID with a
   name, a color, and optional parameters (`role`, `strength`, `smooth_px`,
-  `roughness`).
+  `roughness`). The code finds some classes by role; keep those roles.
 - Keys in settings sections are UPPER_CASE, read with dotted paths
   (`cfg.get_float("vectorize.MIN_AREA")`).
 

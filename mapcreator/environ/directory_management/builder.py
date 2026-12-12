@@ -50,8 +50,12 @@ def build_directories(dirs: DirectoryConfig, *, dry_run: bool = False) -> list[s
     failures: list[str] = []
     failed: set[Path] = set()
 
+    seen: set[Path] = set()
     for entry in dirs.entries:
         path = entry.path
+        if path in seen:
+            continue   # another section's root that is an existing entry's folder
+        seen.add(path)
         if any(p in failed for p in path.parents):
             continue   # its parent already failed; that failure is reported
         if path.is_dir():

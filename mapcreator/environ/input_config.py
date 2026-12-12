@@ -58,10 +58,12 @@ class InputConfig:
     A missing key raises ConfigKeyError unless a default is supplied.
     """
 
-    def __init__(self, data: Mapping[str, Any]) -> None:
+    def __init__(self, data: Mapping[str, Any], sources: Iterable[Path] = ()) -> None:
         # Shallow-copy the top level; nested dicts/lists are kept as-is
         # (already resolved by the parser).
         self._data: dict[str, Any] = dict(data)
+        # Every YAML file the parser read for this config, in the order reached.
+        self.sources: tuple[Path, ...] = tuple(sources)
 
     def __getitem__(self, key: str) -> Any:
         """Bracket access, delegates to raw() (supports dotted + bare keys)."""

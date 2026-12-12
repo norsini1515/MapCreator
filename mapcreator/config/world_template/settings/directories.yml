@@ -1,0 +1,26 @@
+# directories.yml
+# The world folder structure under WORLD_ROOT, the world's folder.
+#
+# Each section (world, sources, ...) becomes dirs.<section>; each entry in it
+# becomes dirs.<section>.<name>. An entry has a name, a dir, and an optional
+# parent in the same section. The entry with no parent is the section's root:
+# its dir is an absolute path, or a folder of an earlier section
+# (${section.name}), so a section can hang off another one.
+#
+# The config folder must stay at <WORLD_ROOT>/config: that is where runs look
+# for the world's settings.
+
+dirs:
+  world:
+    - {name: root,      dir: "${WORLD_ROOT}"}
+    - {name: config,    parent: root, dir: config}      # the world's settings
+    - {name: sources,   parent: root, dir: sources}     # source art
+    - {name: edits,     parent: root, dir: edits}       # edit layers
+    - {name: generated, parent: root, dir: generated}   # pipeline output
+    - {name: logs,      parent: root, dir: logs}        # run logs
+    - {name: logdir,    parent: logs, dir: "${env.PROCESS}"}   # this run's command
+
+  sources:
+    - {name: root,        dir: "${world.sources}"}        # dirs.sources.root is dirs.world.sources
+    - {name: sketches,    parent: root, dir: sketches}    # hand-drawn sketches
+    - {name: wonderdraft, parent: root, dir: wonderdraft} # Wonderdraft exports

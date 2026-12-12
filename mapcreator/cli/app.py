@@ -18,8 +18,8 @@ import typer
 
 from mapcreator import log
 from mapcreator.environ import PipelineConfig, init_pipeline_config
-from mapcreator.world import default_keys, resolve_world
-from mapcreator.world.initialize import MISSING_HINT
+from mapcreator.world import resolve_world
+from mapcreator.world.settings import MISSING_HINT, check_world_settings
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -54,8 +54,8 @@ def start_run(
     world : --world; None falls back to MAPC_WORLD, then CURRENT. With no
             world at all, the inputs file must set WORLD_ROOT itself.
 
-    The world must have every setting the repo's defaults define; a missing
-    one fails the run and points at `mapc initialize`.
+    Each world file the stage lists must exist and have every key its
+    template has; otherwise the run fails and points at `mapc initialize`.
     Logs go to <WORLD_ROOT>/logs/<process>/<World>-<process>_<timestamp>.log.
     """
     chosen = resolve_world(world)
@@ -65,7 +65,7 @@ def start_run(
         verbose=verbose,
         resolve_fetchables=resolve_fetchables,
         world_root=chosen.root if chosen else None,
-        required_keys=default_keys(),
+        validate=check_world_settings,
         missing_hint=MISSING_HINT,
     )
 

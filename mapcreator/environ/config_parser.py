@@ -11,10 +11,14 @@ including file itself, and from every file that includes it (those win, as in
 the merge). That is how a stage reaches a world's own settings:
 
     include:
-      - ${WORLD_ROOT}/config/*.yml         # the world's files
+      - ${WORLD_ROOT}/config/settings/world.yml
+      - ${WORLD_ROOT}/config/definitions/class_registry.yml
 
 WORLD_ROOT itself comes from `base`, the values handed to parse() under
 everything else (the CLI passes the chosen world's root), or from any file.
+A path with *, ? or [ is a glob (every match, in name order; none is fine).
+
+The returned InputConfig lists every file read, in order, as `.sources`.
 
 Interpolation handles three kinds of reference:
   - ${env.KEY}  -> the run values: PROCESS, RUN_TIMESTAMP (strict: missing -> error)
@@ -72,6 +76,7 @@ class ConfigParser:
         env: Mapping[str, str] | None = None,
     ) -> None:
         self.env: dict[str, str] = dict(env or {})
+        self.files_read: list[Path] = []   # the files the last parse() read, in order
 
     def __repr__(self) -> str:
         """Compact and unambiguous, for logs and tracebacks."""
@@ -116,6 +121,7 @@ class ConfigParser:
         logger.section(f"Resolving config from YAML: {yaml_path}")
 
         raw = self._load_raw_yaml(yaml_path)
+        self.files_read = []
         below = dict(base or {})
         merged = self._resolve_include(yaml_path, raw, ancestors=(yaml_path,), below=below, above={})
         merged = self._deep_merge(below, merged, _source=yaml_path.name)
@@ -126,7 +132,7 @@ class ConfigParser:
             logger.setting_config(f"Resolved {n} value(s) across {len(resolved)} section(s)")
         logger.success(f"Resolved config from '{yaml_path.name}'")
 
-        return InputConfig(resolved)
+        return InputConfig(resolved, sources=self.files_read)
 
     # -- path / load -----------------------------------------------------------
 
@@ -224,6 +230,8 @@ class ConfigParser:
             if old in raw:
                 fail(logger, f"'{old}:' in '{yaml_path.name}' was removed; use '{new}:' instead.")
 
+        if yaml_path not in self.files_read:
+            self.files_read.append(yaml_path)
         own = {k: v for k, v in raw.items() if k != kw.INCLUDE}
         merged: dict[str, Any] = {}
         for include in self._include_list(yaml_path, raw.get(kw.INCLUDE)):

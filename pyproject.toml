@@ -34,7 +34,7 @@ where = ["."]
 include = ["mapcreator*"]   # <-- include subpackages like mapcreator.cli
 
 [tool.setuptools.package-data]
-mapcreator = ["config/*.yml", "config/global/*.yml", "config/defaults/*.yml", "config/stages/*.yml"]
+mapcreator = ["config/*.yml", "config/world_template/*/*.yml", "config/stages/*.yml"]
 
 [project.scripts]
 mapc = "mapcreator.cli.__main__:main"

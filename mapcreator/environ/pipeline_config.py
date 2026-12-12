@@ -20,7 +20,7 @@ import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable
 
 from mapcreator import log
 from mapcreator.utils.errors import fail
@@ -114,7 +114,7 @@ class PipelineConfig:
         resolve_fetchables: bool = True,
         to_file: bool = True,
         world_root: Path | None = None,
-        required_keys: Iterable[str] = (),
+        validate: Callable[[InputConfig], None] | None = None,
         missing_hint: str = "",
     ) -> PipelineConfig:
         """
@@ -129,9 +129,10 @@ class PipelineConfig:
         to_file            : write a run log file (False: console only).
         world_root         : the world's folder, handed to the parser as
                              WORLD_ROOT under every file (a file can still set it).
-        required_keys      : dotted keys the resolved config must have; any
-                             missing fails the build before anything is written.
-        missing_hint       : appended to that failure (how to add the keys).
+        validate           : called with the resolved config before anything is
+                             written (folders, log); raise to stop the build.
+                             The CLI checks the world's files have every key.
+        missing_hint       : added to the error when an included file is missing.
 
         Logging is configured exactly once, after the config and layout are
         resolved, because the log folder comes from the layout. A failure
@@ -149,7 +150,12 @@ class PipelineConfig:
             if world_root is None and "WORLD_ROOT" in str(exc):
                 fail(logger, f"No world chosen for {inputs_path.name}: WORLD_ROOT is not set.", KeyError, cause=exc)
             raise
-        check_required_keys(cfg.as_dict(), required_keys, missing_hint)
+        except FileNotFoundError as exc:
+            if missing_hint:
+                fail(logger, f"{exc} {missing_hint}", FileNotFoundError, cause=exc)
+            raise
+        if validate is not None:
+            validate(cfg)
         dirs = DirectoryConfig(cfg)
         verbose = verbose or cfg.get_bool("run.VERBOSE", False)
 
@@ -230,16 +236,6 @@ class PipelineConfig:
         }
 
 
-def check_required_keys(config: Mapping[str, Any], required: Iterable[str], hint: str = "") -> None:
-    """Fail, naming every one, if `config` lacks any of the dotted keys `required`."""
-    from mapcreator.world.settings import mapping_keys
-
-    missing = sorted(set(required) - mapping_keys(config))
-    if missing:
-        shown = ", ".join(missing[:12]) + (f" (+{len(missing) - 12} more)" if len(missing) > 12 else "")
-        fail(logger, f"Config is missing {len(missing)} setting(s): {shown}. {hint}".strip(), KeyError)
-
-
 def init_pipeline_config(
     stage: str | Path,
     *,
@@ -248,7 +244,7 @@ def init_pipeline_config(
     resolve_fetchables: bool = True,
     to_file: bool = True,
     world_root: Path | None = None,
-    required_keys: Iterable[str] = (),
+    validate: Callable[[InputConfig], None] | None = None,
     missing_hint: str = "",
 ) -> PipelineConfig:
     """Thin wrapper over PipelineConfig.build(), the standard entry point."""
@@ -259,6 +255,6 @@ def init_pipeline_config(
         resolve_fetchables=resolve_fetchables,
         to_file=to_file,
         world_root=world_root,
-        required_keys=required_keys,
+        validate=validate,
         missing_hint=missing_hint,
     )

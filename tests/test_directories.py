@@ -110,3 +110,70 @@ class TestBuild:
         assert len(info.value.failures) == 1          # rasters is skipped, not reported twice
         assert "world.generated" in info.value.failures[0]
         assert (tmp_path / "logs").is_dir()           # the rest still built
+
+
+class TestSectionRootFromAnotherSection:
+    """A section's root can be a folder of an earlier section: ${section.name}."""
+
+    def two_sections(self, root: Path, sources_root: str) -> InputConfig:
+        return InputConfig({"dirs": {
+            "world": [
+                {"name": "root", "dir": root.as_posix()},
+                {"name": "sources", "parent": "root", "dir": "sources"},
+            ],
+            "sources": [
+                {"name": "root", "dir": sources_root},
+                {"name": "sketches", "parent": "root", "dir": "sketches"},
+            ],
+        }})
+
+    @pytest.mark.parametrize("ref", ["${world.sources}", "${dirs.world.sources}"])
+    def test_root_is_the_named_folder(self, tmp_path, ref):
+        dirs = DirectoryConfig(self.two_sections(tmp_path, ref))
+        assert dirs.sources.root == dirs.world.sources == tmp_path / "sources"
+        assert dirs.sources.sketches == tmp_path / "sources" / "sketches"
+        assert dirs.resolve("${dirs.sources.sketches}/a.png") == (tmp_path / "sources" / "sketches" / "a.png").as_posix()
+
+    def test_reference_with_more_path(self, tmp_path):
+        dirs = DirectoryConfig(self.two_sections(tmp_path, "${world.sources}/art"))
+        assert dirs.sources.root == tmp_path / "sources" / "art"
+
+    def test_later_section_is_unknown(self, tmp_path):
+        cfg = InputConfig({"dirs": {
+            "sources": [{"name": "root", "dir": "${world.sources}"}],
+            "world": [{"name": "root", "dir": tmp_path.as_posix()}, {"name": "sources", "parent": "root", "dir": "sources"}],
+        }})
+        with pytest.raises(KeyError, match="earlier section"):
+            DirectoryConfig(cfg)
+
+    def test_own_section_is_refused(self, tmp_path):
+        cfg = InputConfig({"dirs": {"world": [
+            {"name": "root", "dir": "${world.other}"},
+            {"name": "other", "parent": "root", "dir": "x"},
+        ]}})
+        with pytest.raises(ValueError, match="own section"):
+            DirectoryConfig(cfg)
+
+    def test_only_a_root_may_use_a_reference(self, tmp_path):
+        cfg = self.two_sections(tmp_path, "${world.sources}")
+        cfg.raw("dirs")["sources"][1]["dir"] = "${world.sources}"
+        with pytest.raises(ValueError, match="only a root's dir"):
+            DirectoryConfig(cfg)
+
+    def test_shared_folder_is_built_once(self, tmp_path):
+        dirs = DirectoryConfig(self.two_sections(tmp_path, "${world.sources}"))
+        changes = dirs.build_directories()
+        assert sum("sources:" in c or c.endswith("/sources") for c in changes) == 1
+        assert (tmp_path / "sources" / "sketches").is_dir()
+
+    def test_parser_leaves_the_reference_for_the_layout(self, tmp_path):
+        stage = tmp_path / "stage.yml"
+        stage.write_text(
+            f"WORLD_ROOT: {tmp_path.as_posix()}\n"
+            "world:\n  NAME: x\n"
+            "dirs:\n"
+            "  world:\n    - {name: root, dir: '${WORLD_ROOT}'}\n    - {name: sources, parent: root, dir: sources}\n"
+            "  sources:\n    - {name: root, dir: '${world.sources}'}\n    - {name: sketches, parent: root, dir: sketches}\n"
+        )
+        dirs = DirectoryConfig(ConfigParser().parse(stage))
+        assert dirs.sources.sketches == tmp_path / "sources" / "sketches"

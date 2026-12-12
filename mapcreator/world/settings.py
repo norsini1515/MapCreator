@@ -1,13 +1,16 @@
 """
-A world's own settings, and keeping them in step with the repo's defaults.
+A world's own settings, and keeping them in step with the repo's template.
 
-The repo ships the settings every world starts from: definitions in
-config/global/ (class registry, run scheme) and defaults in config/defaults/
-(layout, run, world, tuning). `mapc initialize` copies each of them into
+The repo ships the files every world starts from, in config/world_template/:
+definitions/ (class registry, run scheme) and settings/ (layout, run, world,
+tuning). `mapc initialize` copies each into the same place under
 <world>/config/. On a world that already has a file, it only adds the keys the
 file lacks: nothing the world set is overwritten, and keys the world added
-itself are kept and reported. Runs read only the world's files; the repo's
-copies are where new keys come from, and the list of keys a run checks for.
+itself are kept and reported.
+
+Runs read only the world's files a stage lists. check_world_settings() then
+checks each of those files has every key its template has, so a world that
+missed an update fails clearly instead of running on a missing setting.
 
 mapcreator.world.settings
 """
@@ -17,7 +20,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 import yaml
 from ruamel.yaml.comments import CommentedMap
@@ -28,14 +31,18 @@ from mapcreator import log
 from mapcreator.utils.errors import fail
 from .registry import yaml_round_trip
 
+if TYPE_CHECKING:
+    from mapcreator.environ import InputConfig
+
 logger = log.getLogger(__name__)
 
-CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
-GLOBAL_DIR = CONFIG_DIR / "global"
-DEFAULTS_DIR = CONFIG_DIR / "defaults"
+TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "config" / "world_template"
+TEMPLATE_GROUPS = ("definitions", "settings")   # subfolders of the template, mirrored in <world>/config/
+WORLD_CONFIG = "config"                         # <world>/config: fixed, so runs can find it
 
 WORLD_FILE = "world.yml"
-REGISTRY_FILE = "class_registry.yml"
+REGISTRY_FILE = "definitions/class_registry.yml"
+MISSING_HINT = "Run `mapc initialize <world>` to bring the world's settings up to date."
 
 
 @dataclass
@@ -45,24 +52,40 @@ class SettingsFile:
     default: Path
     target: Path
     created: bool = False
-    added: list[str] = field(default_factory=list)   # dotted keys copied in from the default
-    extra: list[str] = field(default_factory=list)   # dotted keys the default doesn't have
+    added: list[str] = field(default_factory=list)   # dotted keys copied in from the template
+    extra: list[str] = field(default_factory=list)   # dotted keys the template doesn't have
     document: CommentedMap = field(default_factory=CommentedMap)
     text: str | None = None                          # a new file copied as is (keeps its layout)
+    moved_from: Path | None = None                   # an older flat <world>/config/<name> it replaces
+
+    @property
+    def relative(self) -> str:
+        """The file's place in the template and the world: definitions/class_registry.yml."""
+        return self.default.relative_to(TEMPLATE_DIR).as_posix()
 
     @property
     def changed(self) -> bool:
-        return self.created or bool(self.added)
+        return self.created or bool(self.added) or self.moved_from is not None
 
 
-def default_files() -> list[Path]:
-    """Every file a world gets: global definitions, then defaults, by name."""
-    files = sorted(GLOBAL_DIR.glob("*.yml")) + sorted(DEFAULTS_DIR.glob("*.yml"))
-    names = [f.name for f in files]
-    dupes = sorted({n for n in names if names.count(n) > 1})
-    if dupes:
-        fail(logger, f"config/global and config/defaults both have {dupes}; a world folder holds one of each.", ValueError)
-    return files
+def template_files() -> list[Path]:
+    """Every file a world gets: the template's definitions, then settings, by name."""
+    return [f for group in TEMPLATE_GROUPS for f in sorted((TEMPLATE_DIR / group).glob("*.yml"))]
+
+
+def world_file(config_dir: Path, template: Path) -> Path:
+    """Where a template file lives in a world: the same place under <world>/config/."""
+    return config_dir / template.relative_to(TEMPLATE_DIR)
+
+
+def template_for(path: Path, world_root: Path) -> Path | None:
+    """The template file a world file comes from, or None if it has none."""
+    try:
+        rel = Path(path).resolve().relative_to((Path(world_root) / WORLD_CONFIG).resolve())
+    except ValueError:
+        return None
+    template = TEMPLATE_DIR / rel
+    return template if template.is_file() else None
 
 
 def load_settings_document(path: Path) -> CommentedMap:
@@ -212,19 +235,26 @@ def default_document(path: Path, world_name: str) -> CommentedMap:
 
 
 def plan_world_settings(config_dir: Path, world_name: str) -> list[SettingsFile]:
-    """What initialize would do to each settings file in `config_dir`; writes nothing."""
+    """
+    What initialize would do to each of the world's files in `config_dir`;
+    writes nothing. A file the world keeps in the older flat layout
+    (<world>/config/<name>) is moved to its place and filled like any other.
+    """
     plans: list[SettingsFile] = []
-    for default_path in default_files():
+    for default_path in template_files():
         default = default_document(default_path, world_name)
-        target_path = config_dir / default_path.name
+        target_path = world_file(config_dir, default_path)
         plan = SettingsFile(name=default_path.name, default=default_path, target=target_path)
-        if not target_path.is_file():
+        legacy = config_dir / default_path.name
+        source = target_path if target_path.is_file() else legacy if legacy.is_file() else None
+        if source is None:
             plan.created = True
             plan.document = default
             if default_path.name != WORLD_FILE:      # world.yml gets the world's name, so it is rewritten
                 plan.text = default_path.read_text(encoding="utf-8")
         else:
-            plan.document = load_settings_document(target_path)
+            plan.moved_from = legacy if source == legacy else None
+            plan.document = load_settings_document(source)
             plan.added = fill_missing(plan.document, default)
             plan.extra = extra_keys(plan.document, default)
         plans.append(plan)
@@ -240,6 +270,8 @@ def write_world_settings(plans: list[SettingsFile]) -> list[SettingsFile]:
             plan.target.write_text(plan.text, encoding="utf-8")
         else:
             save_settings_document(plan.target, plan.document)
+        if plan.moved_from is not None:
+            plan.moved_from.unlink()
     return written
 
 
@@ -254,23 +286,39 @@ def mapping_keys(data: Mapping[Any, Any], prefix: str = "") -> set[str]:
     return keys
 
 
-def default_keys() -> set[str]:
-    """Every dotted key the repo's settings files define: what a world must have."""
+def template_keys(templates: Iterable[Path]) -> set[str]:
+    """Every dotted key the given template files define."""
     keys: set[str] = set()
-    for path in default_files():
+    for path in templates:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         keys |= mapping_keys(data)
     return keys
 
 
-def missing_default_keys(config: Mapping[str, Any]) -> list[str]:
-    """Keys the repo's defaults define that a run's resolved config lacks."""
-    return sorted(default_keys() - mapping_keys(config))
+def required_keys(sources: Iterable[Path], world_root: Path) -> set[str]:
+    """The keys a run must have: those of the templates behind the world files it read."""
+    templates = [t for t in (template_for(s, world_root) for s in sources) if t is not None]
+    return template_keys(templates)
+
+
+def check_world_settings(cfg: InputConfig) -> None:
+    """
+    Fail, naming every one, if the world files a run read lack keys their
+    templates have. Only the files the stage lists are checked. Used by
+    PipelineConfig.build(validate=...) before anything is written.
+    """
+    if "WORLD_ROOT" not in cfg:
+        return
+    world_root = Path(cfg.get_str("WORLD_ROOT"))
+    missing = sorted(required_keys(cfg.sources, world_root) - mapping_keys(cfg.as_dict()))
+    if missing:
+        shown = ", ".join(missing[:12]) + (f" (+{len(missing) - 12} more)" if len(missing) > 12 else "")
+        fail(logger, f"World settings are missing {len(missing)} key(s): {shown}. {MISSING_HINT}", KeyError)
 
 
 def expected_roles() -> dict[str, set[str]]:
     """Class roles per schema in the repo's registry: the code looks classes up by these."""
-    data = yaml.safe_load((GLOBAL_DIR / REGISTRY_FILE).read_text(encoding="utf-8")) or {}
+    data = yaml.safe_load((TEMPLATE_DIR / REGISTRY_FILE).read_text(encoding="utf-8")) or {}
     return registry_roles(data.get("classes") or {})
 
 

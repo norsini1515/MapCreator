@@ -3,8 +3,9 @@
 to date with the repo's settings.
 
 1. Pick the folder: the registered one, else --path, else <MAP_DATA>/<name>.
-2. Copy each global definition and default file into <world>/config/ when the
-   world doesn't have it; add only the missing keys to the ones it has.
+2. Copy each file of config/world_template/ into the same place under
+   <world>/config/ when the world doesn't have it; add only the missing keys
+   to the ones it has (files in the older flat layout are moved first).
 3. Register the world in config/worlds.yml.
 4. Build a run on the world (stage `initialize`), which creates its folder
    layout and logs to <world>/logs/initialize/.
@@ -24,12 +25,18 @@ from mapcreator import log
 from mapcreator.environ import PipelineConfig, init_pipeline_config
 from mapcreator.utils.errors import fail
 from .registry import World, load_registry, new_world_root, register_world
-from .settings import SettingsFile, check_definitions, default_keys, plan_world_settings, write_world_settings
+from .settings import (
+    MISSING_HINT,
+    SettingsFile,
+    check_definitions,
+    check_world_settings,
+    plan_world_settings,
+    write_world_settings,
+)
 
 logger = log.getLogger(__name__)
 
 STAGE = "initialize"
-MISSING_HINT = "Run `mapc initialize <world>` to add them to the world's config."
 
 
 @dataclass
@@ -49,18 +56,29 @@ class InitReport:
     def updated(self) -> list[SettingsFile]:
         return [f for f in self.files if f.added and not f.created]
 
+    @property
+    def moved(self) -> list[SettingsFile]:
+        return [f for f in self.files if f.moved_from is not None]
+
+    @property
+    def changed(self) -> list[SettingsFile]:
+        """Every file initialize writes (or, for a dry run, would write)."""
+        return [f for f in self.files if f.changed]
+
     def lines(self) -> list[str]:
         """The report, one line per fact, for the console or the log."""
         verb = "would " if self.dry_run else ""
         out = [f"World {self.world.name!r} at {self.world.root}"]
+        for f in self.moved:
+            out.append(f"  {f.relative}: {verb}move from {f.moved_from.name}")
         for f in self.created:
-            out.append(f"  {f.name}: {verb}create from {f.default.parent.name}/{f.name}")
+            out.append(f"  {f.relative}: {verb}create from the template")
         for f in self.updated:
-            out.append(f"  {f.name}: {verb}add {', '.join(f.added)}")
+            out.append(f"  {f.relative}: {verb}add {', '.join(f.added)}")
         for f in self.files:
             if f.extra:
-                out.append(f"  {f.name}: not in the defaults (kept): {', '.join(f.extra)}")
-        if not self.created and not self.updated:
+                out.append(f"  {f.relative}: not in the template (kept): {', '.join(f.extra)}")
+        if not self.changed:
             out.append("  settings are up to date")
         for problem in self.problems:
             out.append(f"  problem: {problem}")
@@ -103,7 +121,7 @@ def initialize_world(
         verbose=verbose,
         to_file=to_file,
         world_root=root,
-        required_keys=default_keys(),
+        validate=check_world_settings,
         missing_hint=MISSING_HINT,
     )
     report.problems = check_definitions(report.pipeline.cfg.as_dict())

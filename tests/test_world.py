@@ -25,12 +25,15 @@ from mapcreator.world.registry import (
     yaml_round_trip,
 )
 from mapcreator.world.settings import (
+    TEMPLATE_DIR,
     check_definitions,
-    default_files,
-    default_keys,
     extra_keys,
     fill_missing,
     plan_world_settings,
+    required_keys,
+    template_files,
+    template_for,
+    template_keys,
     write_world_settings,
 )
 
@@ -173,30 +176,54 @@ class TestFillMissing:
 
 class TestPlanWorldSettings:
 
-    def test_new_world_gets_every_file_and_its_name(self, tmp_path):
-        plans = plan_world_settings(tmp_path / "config", "Fresh")
+    def test_new_world_mirrors_the_template(self, tmp_path):
+        config = tmp_path / "config"
+        plans = plan_world_settings(config, "Fresh")
         assert all(p.created for p in plans)
         write_world_settings(plans)
-        names = sorted(f.name for f in (tmp_path / "config").iterdir())
-        assert names == sorted(f.name for f in default_files())
-        assert "NAME: Fresh" in (tmp_path / "config" / "world.yml").read_text()
-        registry = next(f for f in default_files() if f.name == "class_registry.yml")
-        assert (tmp_path / "config" / "class_registry.yml").read_text() == registry.read_text()
+        written = sorted(f.relative_to(config).as_posix() for f in config.rglob("*.yml"))
+        assert written == sorted(f.relative_to(TEMPLATE_DIR).as_posix() for f in template_files())
+        assert "NAME: Fresh" in (config / "settings" / "world.yml").read_text()
+        registry = TEMPLATE_DIR / "definitions" / "class_registry.yml"
+        assert (config / "definitions" / "class_registry.yml").read_text() == registry.read_text()
 
     def test_existing_name_is_not_replaced(self, tmp_path):
-        (tmp_path / "config").mkdir()
-        (tmp_path / "config" / "world.yml").write_text("world:\n  NAME: Mine\n")
+        (tmp_path / "config" / "settings").mkdir(parents=True)
+        (tmp_path / "config" / "settings" / "world.yml").write_text("world:\n  NAME: Mine\n")
         write_world_settings(plan_world_settings(tmp_path / "config", "Other"))
-        assert "NAME: Mine" in (tmp_path / "config" / "world.yml").read_text()
+        assert "NAME: Mine" in (tmp_path / "config" / "settings" / "world.yml").read_text()
+
+    def test_flat_layout_files_are_moved_and_kept(self, tmp_path):
+        config = tmp_path / "config"
+        config.mkdir()
+        (config / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0   # mine\n")
+        plans = plan_world_settings(config, "W")
+        tuning = next(p for p in plans if p.name == "tuning.yml")
+        assert tuning.moved_from == config / "tuning.yml" and "vectorize.MIN_POINTS" in tuning.added
+        write_world_settings(plans)
+        assert not (config / "tuning.yml").exists()
+        text = (config / "settings" / "tuning.yml").read_text()
+        assert "MIN_AREA: 4.0   # mine" in text and "MIN_POINTS" in text
 
     def test_up_to_date_world_writes_nothing(self, tmp_path):
         write_world_settings(plan_world_settings(tmp_path / "config", "W"))
         assert not any(p.changed for p in plan_world_settings(tmp_path / "config", "W"))
 
 
-def test_default_keys_cover_every_file():
-    keys = default_keys()
-    assert {"vectorize.MIN_AREA", "grid.CRS", "run.LOG_DIR", "dirs.world", "classes.terrain", "run_scheme.base"} <= keys
+def test_template_keys_cover_every_file():
+    keys = template_keys(template_files())
+    assert {"vectorize.MIN_AREA", "grid.CRS", "run.LOG_DIR", "dirs.world", "dirs.sources",
+            "classes.terrain", "run_scheme.base"} <= keys
+
+
+def test_required_keys_follow_the_files_read(tmp_path):
+    root = tmp_path / "W"
+    tuning = root / "config" / "settings" / "tuning.yml"
+    assert template_for(tuning, root) == TEMPLATE_DIR / "settings" / "tuning.yml"
+    assert template_for(root / "config" / "mine.yml", root) is None
+    assert template_for(tmp_path / "elsewhere.yml", root) is None
+    keys = required_keys([tuning, tmp_path / "stage.yml"], root)
+    assert "vectorize.MIN_AREA" in keys and "grid.CRS" not in keys
 
 
 # --- definitions ---------------------------------------------------------------
@@ -208,7 +235,7 @@ class TestCheckDefinitions:
         write_world_settings(plan_world_settings(tmp_path, "W"))
         data: dict = {}
         for name in ("class_registry.yml", "class_run_scheme.yml"):
-            data.update(yaml.safe_load((tmp_path / name).read_text()))
+            data.update(yaml.safe_load((tmp_path / "definitions" / name).read_text()))
         return data
 
     def test_repo_definitions_pass(self, tmp_path):
@@ -229,8 +256,8 @@ class TestCheckDefinitions:
 # --- initialize ------------------------------------------------------------------
 
 def make_sketch(root: Path) -> None:
-    (root / "sources").mkdir(parents=True, exist_ok=True)
-    (root / "sources" / "sketch_20261211.png").write_bytes(b"")
+    (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+    (root / "sources" / "sketches" / "sketch_20261211.png").write_bytes(b"")
 
 
 class TestInitializeWorld:
@@ -245,7 +272,8 @@ class TestInitializeWorld:
         report = initialize_world("Fresh")
         root = tmp_path / "map_data" / "Fresh"
         assert report.world.root == root and load_registry().find("fresh").root == root
-        for sub in ("config", "sources", "edits", "generated", "logs/initialize"):
+        for sub in ("config/settings", "config/definitions", "sources/sketches", "sources/wonderdraft",
+                    "edits", "generated", "logs/initialize"):
             assert (root / sub).is_dir()
         assert report.pipeline.world == "Fresh" and report.problems == []
         assert "is ready" in report.pipeline.log_path.read_text()
@@ -256,8 +284,8 @@ class TestInitializeWorld:
 
     def test_existing_world_gets_only_missing_keys(self, tmp_path):
         root = tmp_path / "map_data" / "Ettrial"
-        (root / "config").mkdir(parents=True)
-        (root / "config" / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0\nwind:\n  WIND_SHEAR: 0.3\n")
+        (root / "config" / "settings").mkdir(parents=True)
+        (root / "config" / "settings" / "tuning.yml").write_text("vectorize:\n  MIN_AREA: 4.0\nwind:\n  WIND_SHEAR: 0.3\n")
         report = initialize_world("Ettrial", to_file=False)
         tuning = next(f for f in report.files if f.name == "tuning.yml")
         assert "vectorize.MIN_POINTS" in tuning.added and tuning.extra == ["wind"]
@@ -267,18 +295,18 @@ class TestInitializeWorld:
     def test_rerun_changes_nothing(self):
         initialize_world("Fresh", to_file=False)
         report = initialize_world("FRESH", to_file=False)
-        assert report.world.name == "Fresh" and not report.created and not report.updated
+        assert report.world.name == "Fresh" and not report.changed
 
     def test_bad_definitions_fail_after_writing(self, tmp_path):
         root = tmp_path / "map_data" / "Broken"
-        (root / "config").mkdir(parents=True)
-        (root / "config" / "class_run_scheme.yml").write_text(
+        (root / "config" / "definitions").mkdir(parents=True)
+        (root / "config" / "definitions" / "class_run_scheme.yml").write_text(
             "run_scheme:\n  base: {odd: 99, even: 1, none: -1}\n  terrain: {odd: 0, even: 1, none: -1}\n"
             "  climate: {odd: 0, even: 1, none: -1}\n"
         )
         with pytest.raises(ValueError, match="problem"):
             initialize_world("Broken", to_file=False)
-        assert (root / "config" / "world.yml").is_file()
+        assert (root / "config" / "settings" / "world.yml").is_file()
 
     def test_name_must_be_plain(self):
         with pytest.raises(ValueError, match="plain name"):
@@ -323,7 +351,7 @@ class TestCommands:
 
     def test_command_fails_on_outdated_world(self, tmp_path):
         self.invoke("initialize", "Ettrial")
-        tuning = tmp_path / "map_data" / "Ettrial" / "config" / "tuning.yml"
+        tuning = tmp_path / "map_data" / "Ettrial" / "config" / "settings" / "tuning.yml"
         tuning.write_text("vectorize:\n  MIN_AREA: 4.0\n")
         from mapcreator.cli.app import start_run
         with pytest.raises(KeyError, match="mapc initialize"):
