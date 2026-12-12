@@ -13,7 +13,13 @@ import cv2
 import numpy as np
 
 from mapcreator.extract.sketch.preprocess import process_image, report_leaks
-from mapcreator.extract.sketch.regions import adjacent_regions, find_leaks, label_regions, land_from_lines
+from mapcreator.extract.sketch.regions import (
+    ChannelJoin,
+    adjacent_regions,
+    find_leaks,
+    label_regions,
+    land_from_lines,
+)
 
 
 def rings() -> np.ndarray:
@@ -79,3 +85,56 @@ def test_process_image_keeps_lakes_and_reports_a_gap(tmp_path: Path):
     land, _ = process_image(path, output_file=False, land_point=(50, 110), steps_dir=steps)
     assert not land[110, 50]
     assert any(p.name.startswith("leak_1_") for p in steps.iterdir())
+
+
+def ravine(pinched: bool = True, lake: bool = False) -> np.ndarray:
+    """
+    An island (coast: square, ~5px line) with a long thin ravine cut in from its
+    top edge. When pinched, the ravine's two sides meet at the coast, so the
+    drawing closes its mouth. With `lake`, also a wide lake inside the island.
+    """
+    img = np.zeros((240, 240), np.uint8)
+    cv2.rectangle(img, (40, 40), (200, 200), 1, 3)
+    if pinched:
+        cv2.line(img, (110, 40), (105, 60), 1, 3)   # two sides converge to one point on the coast
+        cv2.line(img, (110, 40), (122, 60), 1, 3)
+    else:
+        cv2.line(img, (105, 40), (105, 60), 1, 3)
+        cv2.line(img, (122, 40), (122, 60), 1, 3)
+        img[37:44, 107:121] = 0                      # open mouth
+    cv2.line(img, (105, 60), (105, 150), 1, 3)
+    cv2.line(img, (122, 60), (122, 150), 1, 3)
+    cv2.line(img, (105, 150), (122, 150), 1, 3)
+    if lake:
+        cv2.circle(img, (170, 170), 20, 1, 3)
+    return img > 0
+
+
+def test_pinched_ravine_is_a_lake_without_joining():
+    _, depth = land_from_lines(ravine(), reach=7)
+    assert depth[100, 113] == 2
+
+
+def test_join_channels_opens_a_pinched_ravine(monkeypatch):
+    from mapcreator.extract.sketch import regions
+
+    said: list[str] = []
+    monkeypatch.setattr(regions.logger, "info", lambda msg, *a, **k: said.append(str(msg)))
+    land, depth = land_from_lines(ravine(), reach=7, channels=ChannelJoin(max_width=30, max_gap=40))
+    assert depth[100, 113] == 0 and not land[100, 113]
+    assert land[150, 60]                                  # the island is still land
+    assert any(m.startswith("Joined a channel") for m in said)
+
+
+def test_join_channels_leaves_wide_lakes_and_respects_limits():
+    land, depth = land_from_lines(ravine(lake=True), reach=7, channels=ChannelJoin(max_width=30, max_gap=40))
+    assert depth[170, 170] == 2                          # lake: too wide to be a channel
+    _, depth = land_from_lines(ravine(), reach=7, channels=ChannelJoin(max_width=5, max_gap=40))
+    assert depth[100, 113] == 2                          # ravine wider than max_width
+    _, depth = land_from_lines(ravine(), reach=7, channels=ChannelJoin(max_width=30, max_gap=2))
+    assert depth[100, 113] == 2                          # mouth farther than max_gap
+
+
+def test_open_ravine_needs_no_join():
+    _, depth = land_from_lines(ravine(pinched=False), reach=7)
+    assert depth[100, 113] == 0

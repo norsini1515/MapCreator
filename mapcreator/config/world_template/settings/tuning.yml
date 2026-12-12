@@ -13,3 +13,6 @@ sketch:
   SAVE_STEPS: false                   # write each step's image to generated/extract-sketch/steps/ (or: --save-steps)
   LAND_POINT: null                    # [x, y] of a pixel inside your main land; if it comes out as water,
                                       # the run reports where a coastline has a gap (or: --land-point x,y)
+  JOIN_CHANNELS: false                # join ravines/fjords whose mouth is pinched shut in the drawing to the open water
+  CHANNEL_MAX_WIDTH: 30               # px: water no wider than this counts as a channel (wider is a lake)
+  CHANNEL_MAX_GAP: 40                 # px: join when a channel's end reaches the open water along this much line

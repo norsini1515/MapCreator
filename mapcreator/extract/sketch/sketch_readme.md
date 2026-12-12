@@ -40,6 +40,19 @@ bridging radius, and run again. Set `sketch.LAND_POINT: [1100, 900]` in the
 world's `tuning.yml` to check on every run. `steps/<sketch>/10b_regions_by_depth.png`
 shows how the regions were read (lighter is deeper).
 
+**A ravine whose mouth is pinched shut reads as a lake.** Where a ravine or
+fjord meets the sea, its two sides often run into the coast at one point, so
+the drawing has no opening and the ravine comes out as an enclosed lake. Set
+`sketch.JOIN_CHANNELS: true` in the world's `tuning.yml` to join these to the
+open water: any water region inside land no wider than `CHANNEL_MAX_WIDTH`
+(px) whose end reaches the open water along at most `CHANNEL_MAX_GAP` px of
+line is joined, and a channel is cut through that line. Each join is logged
+with its position (`Joined a channel (16px wide) to the open water at
+x=1243, y=375 ...`); check those spots. A narrow lake near the coast can be
+joined by mistake: lower the limits, or leave the setting off and open the
+mouths in the drawing. Regions under 4px wide are slivers between doubled pen
+lines and are never joined.
+
 ## The workflow
 
 `workflow.py` runs, in order:

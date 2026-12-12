@@ -166,3 +166,14 @@ def test_parse_point():
 def test_land_share_is_reported():
     share = workflow.check_land_share(island(), config())
     assert share == pytest.approx(island().mean())
+
+
+def test_channel_rule_from_tuning():
+    from mapcreator.config.models import channel_rule
+    from mapcreator.environ import InputConfig
+
+    off = InputConfig({"sketch": {"JOIN_CHANNELS": False, "CHANNEL_MAX_WIDTH": 30, "CHANNEL_MAX_GAP": 40}})
+    on = InputConfig({"sketch": {"JOIN_CHANNELS": True, "CHANNEL_MAX_WIDTH": 12, "CHANNEL_MAX_GAP": 25}})
+    assert channel_rule(off) is None
+    rule = channel_rule(on)
+    assert rule is not None and (rule.max_width, rule.max_gap) == (12, 25)

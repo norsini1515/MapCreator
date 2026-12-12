@@ -132,7 +132,7 @@ import numpy as np
 from pathlib import Path
 
 from mapcreator import log
-from mapcreator.extract.sketch.regions import Leak, find_leaks, land_from_lines, leak_crop
+from mapcreator.extract.sketch.regions import ChannelJoin, Leak, find_leaks, land_from_lines, leak_crop
 from mapcreator.extract.sketch.image_utils import write_image, to_u8_for_display, u8_to_bool, bool_to_u8, is_binary_image
 
 logger = log.getLogger(__name__)
@@ -291,6 +291,7 @@ def fill_land_from_outline(
     dilate_ksize: int = 3,
     dilate_iter: int = 1,
     steps_dir: Path | None = None,
+    channels: ChannelJoin | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     From a 1px outline (True == line), the land mask (True == land), by region
@@ -301,6 +302,7 @@ def fill_land_from_outline(
     Steps:
       - optionally dilate the outline to seal micro-gaps (the barrier)
       - label the regions between the lines and count lines crossed to each
+      - with `channels`, join pinched-shut ravines to the open water
       - land = regions an odd number of lines in; lines split down the middle
 
     Returns (barrier, depth per pixel, land).
@@ -313,7 +315,7 @@ def fill_land_from_outline(
         width = 1 + (int(dilate_ksize) - 1) * int(dilate_iter)
     save_step("10a - Barrier For Fill (after dilation)", barrier, steps_dir)
 
-    land, depth = land_from_lines(barrier, reach=width + 1)
+    land, depth = land_from_lines(barrier, reach=width + 1, channels=channels)
     save_step("10b - Regions by depth", depth_preview(depth), steps_dir)
     save_step("10c - Land Mask (filled)", land, steps_dir)
     return barrier, depth, land
@@ -484,6 +486,7 @@ def fill_outline_mask(
     steps_dir: Path | None = None,
     land_point: tuple[int, int] | None = None,
     source: np.ndarray | None = None,
+    channels: ChannelJoin | None = None,
 ) -> np.ndarray:
     """
     Fill land from a 1px skeleton outline and return the boolean mask.
@@ -492,12 +495,14 @@ def fill_outline_mask(
                  water, the gaps letting the open water in are found, logged
                  with their position, and (with steps_dir) saved as crops of
                  `source` (the sketch, greyscale).
+    channels   : join pinched-shut ravines to the open water (see regions.py).
     """
     barrier, _, land_mask = fill_land_from_outline(
         skel,
         dilate_ksize=int(fill_dilate_ksize),
         dilate_iter=int(fill_dilate_iter),
         steps_dir=steps_dir,
+        channels=channels,
     )
     logger.debug(f"Land mask: {float(land_mask.mean()):.1%} of pixels are land")
     save_step("10d - Final Land (computed)", land_mask, steps_dir)
@@ -552,6 +557,7 @@ def process_image(
         *,
         land_path: Path | None = None,
         land_point: tuple[int, int] | None = None,
+        channels: ChannelJoin | None = None,
         # Outline parameters (previously hardcoded defaults)
         contrast: float = 1.0,
         invert_lines: bool = True,
@@ -586,6 +592,7 @@ def process_image(
                  the outline as <outline>_filled.png.
     land_point : (x, y) of a pixel that should be land; if it comes out as
                  water, the gaps letting the open water in are logged.
+    channels   : join ravines whose mouth is pinched shut to the open water.
 
     Returns
     -------
@@ -653,6 +660,7 @@ def process_image(
             steps_dir=steps_dir,
             land_point=land_point,
             source=_gray_probe,
+            channels=channels,
         )
         filled_out = land_output_path(out_path, land_path)
         if output_file and filled_out is not None:

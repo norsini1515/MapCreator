@@ -64,6 +64,7 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
         out_path=outputs.outline if outputs else None,
         land_path=outputs.land_mask if outputs else None,
         land_point=tracing_cfg.land_point,
+        channels=tracing_cfg.channels,
         steps_dir=tracing_cfg.steps_dir(),
         output_file=outputs is not None,
     )

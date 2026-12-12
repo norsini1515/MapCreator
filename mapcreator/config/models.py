@@ -19,6 +19,7 @@ from pathlib import Path
 
 from mapcreator import log
 from mapcreator.utils.errors import fail
+from mapcreator.extract.sketch.regions import ChannelJoin
 
 if TYPE_CHECKING:
     from mapcreator.environ import InputConfig, PipelineConfig
@@ -259,6 +260,9 @@ class ExtractConfig:
     # (sketch.LAND_POINT, --land-point)
     land_point: tuple[int, int] | None = None
 
+    # join pinched-shut ravines to the open water (sketch.JOIN_CHANNELS); None: off
+    channels: ChannelJoin | None = None
+
     def steps_dir(self) -> Path | None:
         """Where step images go (the `steps` deliverable), or None when off or not writing."""
         if not self.save_steps or self.outputs is None:
@@ -390,7 +394,15 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         add_parity=cfg.get_bool("sketch.ADD_PARITY"),
         save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
         land_point=parse_point(cfg.raw("sketch").get("LAND_POINT")),
+        channels=channel_rule(cfg),
     )
+
+
+def channel_rule(cfg: InputConfig) -> ChannelJoin | None:
+    """The channel-joining rule from sketch.JOIN_CHANNELS and its two limits; None when off."""
+    if not cfg.get_bool("sketch.JOIN_CHANNELS"):
+        return None
+    return ChannelJoin(max_width=cfg.get_int("sketch.CHANNEL_MAX_WIDTH"), max_gap=cfg.get_int("sketch.CHANNEL_MAX_GAP"))
 
 
 def parse_point(value: Any) -> tuple[int, int] | None:
