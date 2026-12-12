@@ -19,5 +19,5 @@ dirs:
     - {name: logdir,    parent: logs, dir: "${env.PROCESS}"}   # this run's command
 
   sources:
-    - {name: sketches, parent: sources, dir: sketches}
-    - {name: wonderdraft, parent: sources, dir: wonderdraft}
+    - {name: sketches, parent: "${dirs.world.sources}", dir: sketches}
+    - {name: wonderdraft, parent: "${dirs.world.sources}", dir: wonderdraft}
