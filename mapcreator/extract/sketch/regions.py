@@ -146,9 +146,8 @@ def land_from_lines(
     depths = depths_from(neighbours, count, open_water)
     cuts = np.zeros(barrier.shape, bool)
     if channels is not None:
-        joined, cuts = join_channels(labels, depths, channels)
+        joined, cuts = join_channels(labels, depths, channels, neighbours)
         if joined:
-            joined = same_water(joined, neighbours, depths)
             depths = depths_from(neighbours, count, open_water | joined)
     per_pixel = depth_image(labels, depths)
     per_pixel[cuts] = 0
@@ -166,9 +165,12 @@ class ChannelJoin:
     max_width: regions no wider than this (pixels) count as channels.
     max_gap:   join when the channel's end reaches the open water along at
                most this many pixels of line.
+    min_length_ratio: a channel is at least this many times as long as it is
+               wide; shorter, rounder regions are small lakes and stay.
     """
     max_width: int = 30
     max_gap: int = 40
+    min_length_ratio: float = 4.0
     min_width: int = 4      # narrower regions are slivers between doubled pen lines, not channels
 
 
@@ -210,11 +212,19 @@ def line_path(lines: np.ndarray, starts: np.ndarray, goals: np.ndarray, max_step
     return []
 
 
-def join_channels(labels: np.ndarray, depths: np.ndarray, rule: ChannelJoin) -> tuple[set[int], np.ndarray]:
+def join_channels(
+    labels: np.ndarray,
+    depths: np.ndarray,
+    rule: ChannelJoin,
+    neighbours: dict[int, list[int]],
+) -> tuple[set[int], np.ndarray]:
     """
     Water regions (even depth, inside land) that are channels: no wider than
     rule.max_width, with an end that reaches the open water along at most
-    rule.max_gap pixels of line. Returns the regions to treat as open water
+    rule.max_gap pixels of line. A channel is the region plus its chambers
+    (same_water: stray lines inside a ravine split it into pieces), and the
+    whole channel must be at least rule.min_length_ratio times as long (across
+    its bounding box) as it is wide. Returns the regions to treat as open water
     and the line pixels to cut (a 3px channel along each walk). Each join is
     logged with where it happened.
     """
@@ -231,8 +241,12 @@ def join_channels(labels: np.ndarray, depths: np.ndarray, rule: ChannelJoin) -> 
     joined: set[int] = set()
     cuts = np.zeros(labels.shape, bool)
     for region in range(1, count + 1):
-        if (depths[region] < 2 or depths[region] % 2 or boxes[region - 1] is None
+        if (region in joined or depths[region] < 2 or depths[region] % 2 or boxes[region - 1] is None
                 or not rule.min_width <= widths[region] <= rule.max_width):
+            continue
+        channel = same_water({region}, neighbours, depths)
+        width = float(widths[list(channel)].max())
+        if width > rule.max_width or channel_length(channel, boxes) < rule.min_length_ratio * width:
             continue
         ys, xs = boxes[region - 1]
         y0, y1, x0, x1 = max(0, ys.start - pad), min(h, ys.stop + pad), max(0, xs.start - pad), min(w, xs.stop + pad)
@@ -241,15 +255,25 @@ def join_channels(labels: np.ndarray, depths: np.ndarray, rule: ChannelJoin) -> 
         path = line_path(lines[y0:y1, x0:x1], ring, near_open[y0:y1, x0:x1], rule.max_gap)
         if not path:
             continue
-        joined.add(region)
+        joined |= channel
         for r, c in path:
             cuts[max(0, y0 + r - 1):y0 + r + 2, max(0, x0 + c - 1):x0 + c + 2] = True
         mouth_r, mouth_c = path[0]
         logger.info(
-            f"Joined a channel ({widths[region]:.0f}px wide) to the open water at "
+            f"Joined a channel ({width:.0f}px wide, {len(channel)} piece(s)) to the open water at "
             f"x={x0 + mouth_c}, y={y0 + mouth_r} across {len(path) - 1}px of line"
         )
     return joined, cuts
+
+
+def channel_length(regions: set[int], boxes: list[tuple[slice, slice] | None]) -> float:
+    """The diagonal of the bounding box around all of `regions` (pixels)."""
+    spans = [boxes[r - 1] for r in regions if boxes[r - 1] is not None]
+    y0 = min(ys.start for ys, _ in spans)
+    y1 = max(ys.stop for ys, _ in spans)
+    x0 = min(xs.start for _, xs in spans)
+    x1 = max(xs.stop for _, xs in spans)
+    return float(np.hypot(y1 - y0, x1 - x0))
 
 
 def same_water(seeds: set[int], neighbours: dict[int, list[int]], depths: np.ndarray) -> set[int]:

@@ -16,3 +16,4 @@ sketch:
   JOIN_CHANNELS: false                # join ravines/fjords whose mouth is pinched shut in the drawing to the open water
   CHANNEL_MAX_WIDTH: 30               # px: water no wider than this counts as a channel (wider is a lake)
   CHANNEL_MAX_GAP: 40                 # px: join when a channel's end reaches the open water along this much line
+  CHANNEL_MIN_LENGTH_RATIO: 4         # a channel is at least this many times as long as wide (rounder: a lake)

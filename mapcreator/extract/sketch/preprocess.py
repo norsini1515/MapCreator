@@ -159,6 +159,22 @@ def save_step(title: str, img: np.ndarray, steps_dir: Path | None) -> Path | Non
     return path
 
 
+def clear_steps(steps_dir: Path | None) -> int:
+    """
+    Delete the step images (*.png) a previous run left in `steps_dir`, so a
+    run's steps never mix with older ones. Other files and folders are kept.
+    Returns how many images were removed; does nothing when steps_dir is None.
+    """
+    if steps_dir is None or not steps_dir.is_dir():
+        return 0
+    old = [p for p in steps_dir.glob("*.png") if p.is_file()]
+    for p in old:
+        p.unlink()
+    if old:
+        logger.debug(f"Cleared {len(old)} step image(s) from the last run: {steps_dir}")
+    return len(old)
+
+
 def remove_small_objects_bool(mask: np.ndarray, min_size: int) -> np.ndarray:
     """Remove connected components with fewer than `min_size` pixels from a boolean mask.
 
@@ -605,6 +621,7 @@ def process_image(
 
     # Fast path: if src image is already binary (white land, black ocean),
     # skip centerline tracing and treat it as the filled land mask.
+    clear_steps(steps_dir)
     try:
         _gray_probe = cv2.imread(str(src_path), cv2.IMREAD_GRAYSCALE)
         save_step("00 - Source", _gray_probe, steps_dir)

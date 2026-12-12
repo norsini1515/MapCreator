@@ -173,7 +173,8 @@ def test_channel_rule_from_tuning():
     from mapcreator.environ import InputConfig
 
     off = InputConfig({"sketch": {"JOIN_CHANNELS": False, "CHANNEL_MAX_WIDTH": 30, "CHANNEL_MAX_GAP": 40}})
-    on = InputConfig({"sketch": {"JOIN_CHANNELS": True, "CHANNEL_MAX_WIDTH": 12, "CHANNEL_MAX_GAP": 25}})
+    on = InputConfig({"sketch": {"JOIN_CHANNELS": True, "CHANNEL_MAX_WIDTH": 12, "CHANNEL_MAX_GAP": 25,
+                                 "CHANNEL_MIN_LENGTH_RATIO": 6}})
     assert channel_rule(off) is None
     rule = channel_rule(on)
-    assert rule is not None and (rule.max_width, rule.max_gap) == (12, 25)
+    assert rule is not None and (rule.max_width, rule.max_gap, rule.min_length_ratio) == (12, 25, 6)

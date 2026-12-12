@@ -105,7 +105,7 @@ aren't touched, so `edit` never edits `tuning.yml`.
 | | `grid` | `CRS`, `XMIN`, `YMIN`, `XMAX`, `YMAX`: the world grid every layer lives on |
 | | `sources` | `SKETCH_GLOB`: the sketch's file pattern in `dirs.sources.sketches` |
 | `tuning.yml` | `vectorize` | `MIN_AREA`, `MIN_POINTS` |
-| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`; `--save-steps` turns it on for one run), `LAND_POINT` (`[x, y]` inside your land: if it comes out as water, the run reports the coastline gap; `--land-point` for one run), `JOIN_CHANNELS` / `CHANNEL_MAX_WIDTH` / `CHANNEL_MAX_GAP` (join ravines whose mouth is pinched shut in the drawing to the open water; off by default, see the sketch readme) |
+| | `sketch` | `COMPUTE_EXTENT_POLYGONS`, `ADD_PARITY`, `SAVE_STEPS` (write each preprocessing step's image to `generated/extract-sketch/steps/<image>/`; `--save-steps` turns it on for one run), `LAND_POINT` (`[x, y]` inside your land: if it comes out as water, the run reports the coastline gap; `--land-point` for one run), `JOIN_CHANNELS` / `CHANNEL_MAX_WIDTH` / `CHANNEL_MAX_GAP` / `CHANNEL_MIN_LENGTH_RATIO` (join ravines whose mouth is pinched shut in the drawing to the open water; off by default, see the sketch readme) |
 | `directories.yml` | `dirs` | the folder structure: sections `world` and `sources` (see `environ/directory_management/`) |
 
 ## models.py

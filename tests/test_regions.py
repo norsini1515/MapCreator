@@ -138,3 +138,28 @@ def test_join_channels_leaves_wide_lakes_and_respects_limits():
 def test_open_ravine_needs_no_join():
     _, depth = land_from_lines(ravine(pinched=False), reach=7)
     assert depth[100, 113] == 0
+
+
+def test_short_round_lakes_are_not_channels():
+    """A small lake right by the coast: narrow and near, but not long."""
+    img = np.zeros((240, 240), np.uint8)
+    cv2.rectangle(img, (40, 40), (200, 200), 1, 3)
+    cv2.circle(img, (120, 52), 9, 1, 2)              # tiny lake touching the coast line
+    barrier = img > 0
+    _, before = land_from_lines(barrier, reach=7)
+    lake = (52, 120)
+    assert before[lake] == 2
+    _, depth = land_from_lines(barrier, reach=7, channels=ChannelJoin(max_width=30, max_gap=40))
+    assert depth[lake] == 2
+    _, depth = land_from_lines(barrier, reach=7, channels=ChannelJoin(max_gap=40, min_length_ratio=0.5))
+    assert depth[lake] == 0                          # joined once length doesn't matter
+
+
+def test_old_step_images_are_cleared(tmp_path):
+    from mapcreator.extract.sketch.preprocess import clear_steps
+
+    (tmp_path / "10b_flooded_ocean_128.png").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("keep")
+    assert clear_steps(tmp_path) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["notes.txt"]
+    assert clear_steps(None) == 0

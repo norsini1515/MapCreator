@@ -45,11 +45,11 @@ fjord meets the sea, its two sides often run into the coast at one point, so
 the drawing has no opening and the ravine comes out as an enclosed lake. Set
 `sketch.JOIN_CHANNELS: true` in the world's `tuning.yml` to join these to the
 open water: any water region inside land no wider than `CHANNEL_MAX_WIDTH`
-(px) whose end reaches the open water along at most `CHANNEL_MAX_GAP` px of
+(px), at least `CHANNEL_MIN_LENGTH_RATIO` times as long as it is wide, whose end reaches the open water along at most `CHANNEL_MAX_GAP` px of
 line is joined, and a channel is cut through that line. Each join is logged
 with its position (`Joined a channel (16px wide) to the open water at
 x=1243, y=375 ...`); check those spots. A narrow lake near the coast can be
-joined by mistake: lower the limits, or leave the setting off and open the
+joined by mistake: lower the limits or raise the length ratio, or leave the setting off and open the
 mouths in the drawing. Regions under 4px wide are slivers between doubled pen
 lines and are never joined.
 
@@ -117,7 +117,9 @@ kernel, minimum stroke size, endpoint bridging radius). The module docstring in
   `--save-steps` (one run) or set `sketch.SAVE_STEPS: true` in the world's
   `tuning.yml` (every run): each preprocessing
   step is written as a PNG to `generated/extract-sketch/steps/<image>/`
-  (`00_source.png`, `01_grayscale.png`, ...). The tuner app will replace this.
+  (`00_source.png`, `01_grayscale.png`, ...). Each run clears the last run's
+  step images from that folder first, so what's there is always one run.
+  The tuner app will replace this.
 - `python -m mapcreator.extract.sketch.preprocess <image>` prints an image's
   most common colors, a quick probe for writing color rules.
 - This flow predates the rebuild; the newer stages (color extraction, edits,

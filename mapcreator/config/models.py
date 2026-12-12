@@ -399,10 +399,14 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
 
 
 def channel_rule(cfg: InputConfig) -> ChannelJoin | None:
-    """The channel-joining rule from sketch.JOIN_CHANNELS and its two limits; None when off."""
+    """The channel-joining rule from sketch.JOIN_CHANNELS and its limits; None when off."""
     if not cfg.get_bool("sketch.JOIN_CHANNELS"):
         return None
-    return ChannelJoin(max_width=cfg.get_int("sketch.CHANNEL_MAX_WIDTH"), max_gap=cfg.get_int("sketch.CHANNEL_MAX_GAP"))
+    return ChannelJoin(
+        max_width=cfg.get_int("sketch.CHANNEL_MAX_WIDTH"),
+        max_gap=cfg.get_int("sketch.CHANNEL_MAX_GAP"),
+        min_length_ratio=float(cfg.raw("sketch").get("CHANNEL_MIN_LENGTH_RATIO", 4)),
+    )
 
 
 def parse_point(value: Any) -> tuple[int, int] | None:
