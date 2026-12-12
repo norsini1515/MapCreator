@@ -13,6 +13,8 @@ Example:
     mapc extract-all
 """
 
+import os
+from pathlib import Path
 from typing import Optional
 
 import typer
@@ -22,7 +24,6 @@ from mapcreator.cli.app import app, start_run, inputs_option, VERBOSE_OPTION, WO
 from mapcreator.config.models import ExtractConfig, extract_config_from_pipeline
 from mapcreator.environ import PipelineConfig
 from mapcreator.extract.sketch import workflow as tracing_pipeline
-from mapcreator.geo.exporters import export_gdfs
 
 STAGE = "extract_sketch"
 
@@ -51,8 +52,19 @@ def prepare(p: PipelineConfig, *, save_steps: bool = False) -> ExtractConfig:
     tracing_cfg = extract_config_from_pipeline(p)
     tracing_cfg.save_steps = tracing_cfg.save_steps or save_steps
     log_extract_config(tracing_cfg)
-    tracing_cfg.out_dir.mkdir(parents=True, exist_ok=True)
     return tracing_cfg
+
+
+def output_root(tracing_cfg: ExtractConfig) -> Path:
+    """The stage's output folder (the common parent of its outputs), for messages."""
+    out = tracing_cfg.outputs
+    return Path(os.path.commonpath([out.outline, out.even_vectors, out.class_raster_dir]))
+
+
+def log_written(files: dict[str, Path]) -> None:
+    """One line per file a command wrote."""
+    for name, path in files.items():
+        logger.info(f"{name}: {path}")
 
 
 @app.command("extract-all")
@@ -72,10 +84,8 @@ def extract_all(
             logger.info(f"{k}: {v}")
         raise typer.Exit()
 
-    results = tracing_pipeline.extract_all(image=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
-    for k, v in results.items():
-        logger.info(f"{k}: {v}")
-    logger.success(f"Extraction completed successfully! Outputs in: {tracing_cfg.out_dir}")
+    log_written(tracing_pipeline.extract_all(image=tracing_cfg.image, tracing_cfg=tracing_cfg))
+    logger.success(f"Extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
 
 
 @app.command("extract-image")
@@ -89,8 +99,10 @@ def extract_image(
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
 
-    land_mask = tracing_pipeline.extract_image(image=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
-    logger.info(f"Extracted land mask with shape {land_mask.shape} into {tracing_cfg.out_dir}")
+    land_mask = tracing_pipeline.extract_image(image=tracing_cfg.image, tracing_cfg=tracing_cfg)
+    out = tracing_cfg.outputs
+    log_written({k: v for k, v in {"outline": out.outline, "land_mask": out.land_mask}.items() if v.is_file()})
+    logger.info(f"Land mask shape: {land_mask.shape}")
     logger.success("Image extraction completed successfully!")
 
 
@@ -105,13 +117,10 @@ def extract_vector(
     """Extract only vector products (land, waterbody, merged polygons)."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
-    out_dir = tracing_cfg.out_dir
+    out = tracing_cfg.outputs
 
-    even_gdf, odd_gdf = tracing_pipeline.extract_vectors(img=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=out_dir)
-    results = {
-        "even_geojson": out_dir / "even.geojson",
-        "odd_geojson": out_dir / "odd.geojson",
-    }
+    even_gdf, odd_gdf = tracing_pipeline.extract_vectors(img=tracing_cfg.image, tracing_cfg=tracing_cfg)
+    written = {"even_vectors": out.even_vectors, "odd_vectors": out.odd_vectors}
 
     if build_labels:
         logger.process_step("Building vector labels from class registry...")
@@ -120,15 +129,11 @@ def extract_vector(
             even_base_gdf=even_gdf,
             odd_base_gdf=odd_gdf,
         )
-        export_gdfs(merged_vector_gdfs, out_dir / "labeled_vectors")
-        results.update({
-            f"{section}_geojson": out_dir / "labeled_vectors" / f"{section}.geojson"
-            for section in merged_vector_gdfs.keys()
-        })
+        labeled = tracing_pipeline.write_labeled_vectors(merged_vector_gdfs, tracing_cfg)
+        written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
 
-    for k, v in results.items():
-        logger.info(f"{k}: {v}")
-    logger.success(f"Vector extraction completed successfully! Outputs in: {out_dir}")
+    log_written(written)
+    logger.success(f"Vector extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
 
 
 @app.command("extract-raster")
@@ -142,7 +147,6 @@ def extract_raster(
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
     tracing_cfg = prepare(p, save_steps=save_steps)
 
-    results = tracing_pipeline.extract_rasters(source=tracing_cfg.image, tracing_cfg=tracing_cfg, out_dir=tracing_cfg.out_dir)
-    for k, v in results.items():
-        logger.info(f"{k}: {v}")
-    logger.success(f"Raster extraction completed successfully! Outputs in: {tracing_cfg.out_dir}")
+    rasters = tracing_pipeline.extract_rasters(source=tracing_cfg.image, tracing_cfg=tracing_cfg)
+    log_written({f"{schema}_raster": path for schema, path in rasters.items()})
+    logger.success(f"Raster extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")

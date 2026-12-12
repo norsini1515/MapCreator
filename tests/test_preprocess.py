@@ -50,10 +50,19 @@ def test_process_image_without_steps_dir_writes_nothing(tmp_path):
 
 
 def test_steps_dir_follows_save_steps(tmp_path):
-    cfg = ExtractConfig(image=tmp_path / "baseland_1.jpg", out_dir=tmp_path / "generated")
+    from mapcreator.config.models import SketchOutputs
+    outputs = SketchOutputs(
+        outline=tmp_path / "o.png", land_mask=tmp_path / "l.png",
+        even_vectors=tmp_path / "e.geojson", odd_vectors=tmp_path / "d.geojson",
+        steps=tmp_path / "steps" / "baseland_1",
+        labeled_vectors_dir=tmp_path, labeled_vectors_name="{schema}.geojson",
+        class_raster_dir=tmp_path, class_raster_name="{schema}_class.tif",
+    )
+    cfg = ExtractConfig(image=tmp_path / "baseland_1.jpg", outputs=outputs)
     assert cfg.steps_dir() is None
     cfg.save_steps = True
-    assert cfg.steps_dir() == tmp_path / "generated" / "extract-sketch" / "steps" / "baseland_1"
+    assert cfg.steps_dir() == tmp_path / "steps" / "baseland_1"
+    assert ExtractConfig(save_steps=True).steps_dir() is None      # no outputs: nothing written
 
 
 def test_remove_small_objects_keeps_exactly_min_size():

@@ -23,9 +23,24 @@ class rasters.
    terrain, climate) using the class registry and run scheme.
 4. `extract_rasters`: one colormapped class raster per schema, through `geo/`.
 
-`extract_all` runs all four and writes GeoJSONs and rasters to `out_dir`
-(the world's `generated/` folder when run from the CLI). Without an
-`out_dir`, nothing is written.
+`extract_all` runs all four. Every output path comes from the stage's
+deliverables in `config/stages/extract_sketch.yml`, carried as
+`ExtractConfig.outputs` (a `SketchOutputs`); the code writes nowhere else.
+With `outputs=None`, nothing is written. Each run overwrites the last; rename
+a file to keep a version.
+
+```
+generated/extract-sketch/
+  masks/     <sketch>_outline.png, <sketch>_land.png
+  vectors/   even.geojson, odd.geojson
+             labeled/<schema>.geojson
+  rasters/   <schema>_class.tif
+  steps/     <sketch>/00_source.png, 01_grayscale.png, ...   (--save-steps)
+```
+
+The commands write subsets: `extract-image` the masks, `extract-vector` the
+masks and even/odd vectors (and labeled ones with `--build-labels`),
+`extract-raster` everything but the labeled vectors.
 
 ## Tuning
 

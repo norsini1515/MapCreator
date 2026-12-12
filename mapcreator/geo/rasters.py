@@ -20,39 +20,6 @@ from mapcreator import log
 
 logger = log.getLogger(__name__)
 
-def get_default_raster_class_config() -> dict:
-    """Return a minimal default raster class configuration.
-
-    The structure mirrors the expected YAML layout used elsewhere:
-
-    - ``classes``: mapping of section name -> {class_label -> class_id}
-    - ``colors``:  mapping of section name -> {class_id -> hex_color}
-
-    This default keeps things simple with three high‑level sections
-    (``base``, ``terrain``, ``climate``) that all share the same mappings.
-    """
-    classes_base = {"waterbody": 0, "ocean": 0, "land": 1}
-    classes_terrain = classes_base.copy()
-    classes_climate = classes_base.copy()
-    
-    colors_base = {0: "#8BBBEB", 1: "#DDFFBE"}
-    colors_terrain = colors_base
-    colors_climate = colors_base
-
-    return {
-        "classes": {
-            "base": classes_base,
-            "terrain": classes_terrain,
-            "climate": classes_climate,
-        },
-        "colors": {
-            "base": colors_base,
-            "terrain": colors_terrain,
-            "climate": colors_climate,
-        }
-    }
-
-#-- RASTERIZATION HELPERS --#
 def _transform_from_extent(width: int, height: int, extent: dict):
     """Build an affine transform from extent bounds and array shape.
 
@@ -136,7 +103,7 @@ def _write_colormapped(path: Path, array: np.ndarray, *, crs, transform, colorma
 
 def build_class_raster(
     vector_gdf: gpd.GeoDataFrame,
-    out_dir: Path | None,
+    out_path: Path | None,
     *,
     width: int,
     height: int,
@@ -147,16 +114,16 @@ def build_class_raster(
     section: str | None = None,
     class_col: str = "class",
     dtype: str = "uint8",
-    raster_name: str | None = None,
-):
+) -> Path | None:
     """Rasterize a single class mapping into one colormapped GeoTIFF.
 
     Parameters
     ----------
     vector_gdf
         GeoDataFrame containing the geometries and a class column.
-    out_dir
-        Directory where the output raster will be written.
+    out_path
+        The GeoTIFF to write (its folder is created). None rasterizes and
+        logs the value counts without writing.
     width, height
         Raster dimensions in pixels.
     extent
@@ -172,25 +139,19 @@ def build_class_raster(
         Optional mapping from integer id to hex color (e.g. ``{"1": "#FF00FF"}``).
         If provided, it is written as a palette colormap on the output.
     section
-        Optional human‑readable name for logging and default filename
-        construction (for example ``"base"``, ``"terrain"``, ``"climate"``).
+        Optional human-readable name for logging (for example ``"base"``,
+        ``"terrain"``, ``"climate"``).
     class_col
         Column in ``vector_gdf`` holding class labels to be mapped to
         integer ids.
     dtype
         Numpy dtype for the raster, default ``"uint8"``.
-    raster_name
-        Optional filename for the output. If omitted, defaults to
-        ``f"{section}_class_map.tif"``.
 
     Returns
     -------
-    Path
-        Path to the written raster file.
+    Path | None
+        The raster written, or None when out_path is None.
     """
-    if out_dir is not None:
-        out_dir.mkdir(parents=True, exist_ok=True)
-
     transform = _transform_from_extent(width, height, extent)
     
     label = section or "<unnamed>"
@@ -210,63 +171,13 @@ def build_class_raster(
     )
     try:
         vals, counts = np.unique(arr, return_counts=True)
-        logger.info(f"{label}_class_map values: {dict(zip(vals.tolist(), counts.tolist()))}")
+        logger.debug(f"{label} raster values: {dict(zip(vals.tolist(), counts.tolist()))}")
     except Exception:
         pass
 
-    if raster_name is None:
-        raster_name = f"{label}_class_map.tif"
-    if out_dir is not None:
-        raster_path = out_dir / raster_name
-        _write_colormapped(raster_path, arr, crs=crs, transform=transform, colormap=color_mapping, dtype=dtype)
-
-    return raster_path
-
-def make_class_rasters(
-    merged_gdf: gpd.GeoDataFrame,
-    out_dir: Path,
-    *,
-    width: int,
-    height: int,
-    extent: dict,
-    crs,
-    class_config: Dict | None = None,
-    class_col: str = "class",
-    dtype: str = "uint8",
-):
-    """Convenience wrapper to build the standard three class rasters.
-
-    This preserves the previous behavior of returning three rasters
-    (world/terrain/climate) while delegating the actual work to
-    :func:`build_class_raster`. New code that needs more flexibility can
-    call :func:`build_class_raster` directly in a loop with arbitrary
-    section names.
-    """
-    if not class_config:
-        class_config = get_default_raster_class_config()
-
-    classes = class_config.get("classes", {})
-    colors = class_config.get("colors", {})
-    tif_paths = {}
-    for class_name, mapping in classes.items():
-        if class_name not in colors:
-            logger.warn(f"No color mapping found for class '{class_name}'; output will be uncolored.")
-
-        path = build_class_raster(
-            merged_gdf,
-            out_dir,
-            width=width,
-            height=height,
-            extent=extent,
-            crs=crs,
-            class_mapping=mapping,
-            color_mapping=colors.get(class_name),
-            section=class_name,
-            class_col=class_col,
-            dtype=dtype,
-            raster_name=f"{class_name}_class_map.tif",
-        )
-        logger.info(f"Raster for section '{class_name}' written to: {path}")    
-        tif_paths[class_name] = path
-
-    return tif_paths
+    if out_path is None:
+        return None
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _write_colormapped(out_path, arr, crs=crs, transform=transform, colormap=color_mapping, dtype=dtype)
+    logger.info(f"Wrote {label} class raster: {out_path}")
+    return out_path

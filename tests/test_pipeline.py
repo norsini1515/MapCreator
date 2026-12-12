@@ -122,7 +122,13 @@ def test_extract_config_from_pipeline(world_root):
     p = init_pipeline_config("extract_sketch", process="extract-vector", world_root=root)
     ex = extract_config_from_pipeline(p)
     assert ex.image.name == "baseland_12182025_1.jpg"
-    assert ex.out_dir == root / "generated"
+    out = root / "generated" / "extract-sketch"
+    assert ex.outputs.outline == out / "masks" / "baseland_12182025_1_outline.png"
+    assert ex.outputs.land_mask == out / "masks" / "baseland_12182025_1_land.png"
+    assert ex.outputs.even_vectors == out / "vectors" / "even.geojson"
+    assert ex.outputs.labeled_vectors("terrain") == out / "vectors" / "labeled" / "terrain.geojson"
+    assert ex.outputs.class_raster("climate") == out / "rasters" / "climate_class.tif"
+    assert ex.steps_dir() is None and ex.outputs.steps == out / "steps" / "baseland_12182025_1"
     assert ex.crs == "EPSG:3857" and ex.add_parity is True and ex.xmax == 3800
     assert set(ex.class_config.get_run_scheme_sections()) == {"base", "terrain", "climate"}
 

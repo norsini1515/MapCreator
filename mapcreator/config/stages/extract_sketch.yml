@@ -19,3 +19,33 @@ fetchables:
   - name: sketch_image                # newest match wins (by version, then date in the name)
     glob: "${sources.SKETCH_GLOB}"
     location: "${dirs.sources.sketches}"
+
+# Where this stage writes. Every output file is named here; the code writes
+# to these paths and nothing else. A run overwrites the previous run's files
+# (the run log records each run); rename a file to keep a version.
+stage:
+  NAME: extract-sketch
+  OUTPUT_DIR: "${dirs.world.generated}/${stage.NAME}"
+
+deliverables:
+  - name: outline                     # the traced 1px outline ({sketch}: the sketch's file name, no extension)
+    filename: "{sketch}_outline.png"
+    location: "${stage.OUTPUT_DIR}/masks"
+  - name: land_mask                   # filled land (white) and water (black)
+    filename: "{sketch}_land.png"
+    location: "${stage.OUTPUT_DIR}/masks"
+  - name: even_vectors                # even-depth polygons (land, for a sketch)
+    filename: even.geojson
+    location: "${stage.OUTPUT_DIR}/vectors"
+  - name: odd_vectors                 # odd-depth polygons (water)
+    filename: odd.geojson
+    location: "${stage.OUTPUT_DIR}/vectors"
+  - name: labeled_vectors             # one per schema: polygons with their class
+    filename: "{schema}.geojson"
+    location: "${stage.OUTPUT_DIR}/vectors/labeled"
+  - name: class_raster                # one per schema: the class raster
+    filename: "{schema}_class.tif"
+    location: "${stage.OUTPUT_DIR}/rasters"
+  - name: steps                       # a folder of step images, with --save-steps or sketch.SAVE_STEPS
+    filename: "{sketch}"
+    location: "${stage.OUTPUT_DIR}/steps"

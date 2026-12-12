@@ -410,6 +410,51 @@ class TestCommands:
         log = p.log_path.read_text()
         assert "settings/tuning.yml: added" in log and "settings/run.yml: was missing" in log
 
+    def test_extract_all_writes_the_stage_layout(self, tmp_path):
+        """Every output goes where stages/extract_sketch.yml says, with no timestamps."""
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((160, 160), 225, dtype=np.uint8)
+        cv2.circle(img, (80, 80), 50, 40, 2)            # an island
+        cv2.circle(img, (80, 80), 18, 40, 2)            # a lake in it
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "sources" / "sketches" / "sketch_1.png"), img)
+        result = self.invoke("extract-all", "--world", "ettrial")
+        assert result.exit_code == 0, result.output
+        out = root / "generated" / "extract-sketch"
+        files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+        assert files == [
+            "masks/sketch_1_land.png", "masks/sketch_1_outline.png",
+            "rasters/base_class.tif", "rasters/climate_class.tif", "rasters/terrain_class.tif",
+            "vectors/even.geojson",
+            "vectors/labeled/base.geojson", "vectors/labeled/climate.geojson", "vectors/labeled/terrain.geojson",
+            "vectors/odd.geojson",
+        ]
+        assert not [p for p in (root / "generated").iterdir() if p.is_file()]    # nothing loose in generated/
+        again = self.invoke("extract-all", "--world", "ettrial")                 # a second run overwrites
+        assert again.exit_code == 0 and sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == files
+
+    def test_extract_all_without_outputs_writes_nothing(self, tmp_path):
+        import cv2
+        import numpy as np
+        from mapcreator.cli.app import start_run
+        from mapcreator.config.models import extract_config_from_pipeline
+        from mapcreator.extract.sketch import workflow
+        self.invoke("initialize", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((120, 120), 225, dtype=np.uint8)
+        cv2.circle(img, (60, 60), 35, 40, 2)
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "sources" / "sketches" / "sketch_1.png"), img)
+        cfg = extract_config_from_pipeline(start_run("extract_sketch", "extract-all", world="ettrial"))
+        cfg.outputs = None
+        assert workflow.extract_all(cfg.image, cfg) == {}
+        assert not (root / "generated" / "extract-sketch").exists()
+
     def test_save_steps_flag(self, tmp_path):
         import cv2
         import numpy as np

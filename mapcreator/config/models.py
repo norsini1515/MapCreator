@@ -185,6 +185,67 @@ class ClassConfig:
     def get_registry_colors(self, schema: str, role:str|None=None):
         return self.registry.get_colors(schema=schema, role=role)
 
+@dataclass(frozen=True)
+class SketchOutputs:
+    """
+    Where a sketch run writes, from the stage's deliverables (one folder and
+    file name per output, in stages/extract_sketch.yml). The workflow writes
+    to these paths and nothing else; each run overwrites the last.
+
+    Paths are fixed for one sketch: {sketch} is filled with its file stem.
+    Per-schema outputs ({schema}) are filled by labeled_vectors()/class_raster().
+    """
+    outline: Path
+    land_mask: Path
+    even_vectors: Path
+    odd_vectors: Path
+    steps: Path
+    labeled_vectors_dir: Path
+    labeled_vectors_name: str           # template with {schema}
+    class_raster_dir: Path
+    class_raster_name: str              # template with {schema}
+
+    REQUIRED = ("outline", "land_mask", "even_vectors", "odd_vectors", "labeled_vectors", "class_raster", "steps")
+
+    def labeled_vectors(self, schema: str) -> Path:
+        """The labeled polygons file for one schema (base, terrain, climate, ...)."""
+        return self.labeled_vectors_dir / self.labeled_vectors_name.format(schema=schema)
+
+    def class_raster(self, schema: str) -> Path:
+        """The class raster for one schema."""
+        return self.class_raster_dir / self.class_raster_name.format(schema=schema)
+
+    @classmethod
+    def from_deliverables(cls, deliverables: Any, sketch: str) -> SketchOutputs:
+        """Build from a stage's deliverables group, filling {sketch} with the sketch's stem."""
+        names = {t.name for t in deliverables}
+        missing = [n for n in cls.REQUIRED if n not in names]
+        if missing:
+            fail(logger, f"The stage declares no deliverable(s) {missing}; add them to stages/extract_sketch.yml.", KeyError)
+
+        def path(name: str) -> Path:
+            t = deliverables.get(name)
+            return t.location / t.filename_template.format(sketch=sketch)
+
+        def template(name: str) -> tuple[Path, str]:
+            t = deliverables.get(name)
+            return t.location, t.filename_template.replace("{sketch}", sketch)
+
+        labeled_dir, labeled_name = template("labeled_vectors")
+        raster_dir, raster_name = template("class_raster")
+        return cls(
+            outline=path("outline"),
+            land_mask=path("land_mask"),
+            even_vectors=path("even_vectors"),
+            odd_vectors=path("odd_vectors"),
+            steps=path("steps"),
+            labeled_vectors_dir=labeled_dir,
+            labeled_vectors_name=labeled_name,
+            class_raster_dir=raster_dir,
+            class_raster_name=raster_name,
+        )
+
+
 @dataclass
 class ExtractConfig:
     """Configuration for the image/vector/raster extraction pipeline.
@@ -192,9 +253,9 @@ class ExtractConfig:
     Built from a run's config by extract_config_from_pipeline(); the field
     defaults only apply when constructing one by hand (tests, scripts).
     """
-    #input/output paths
+    #input, and where outputs go (None: write nothing)
     image: Path | None = None
-    out_dir: Path | None = None
+    outputs: SketchOutputs | None = None
 
     #classes and colors (registry + run scheme), resolved from the run's config
     class_config: ClassConfig | None = None
@@ -215,14 +276,14 @@ class ExtractConfig:
     compute_extent_polygons: bool = True
     add_parity: bool = True
 
-    # write each preprocessing step's image to steps_dir() (sketch.SAVE_STEPS)
+    # write each preprocessing step's image to steps_dir() (sketch.SAVE_STEPS, --save-steps)
     save_steps: bool = False
 
     def steps_dir(self) -> Path | None:
-        """Where step images go: <out_dir>/extract-sketch/steps/<image stem>/, or None when off."""
-        if not self.save_steps or self.out_dir is None or self.image is None:
+        """Where step images go (the `steps` deliverable), or None when off or not writing."""
+        if not self.save_steps or self.outputs is None:
             return None
-        return self.out_dir / "extract-sketch" / "steps" / self.image.stem
+        return self.outputs.steps
   
 # class_id, class_def = class_cfg.resolve(section="terrain", parity="odd")
 # class_id -> 0
@@ -329,13 +390,14 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
     """An ExtractConfig for a sketch run, from its PipelineConfig.
 
     The image is the stage's fetchable (the newest matching source file), the
-    output folder is the world's generated/ folder, and every tunable comes
-    from the world's own settings.
+    output paths are the stage's deliverables, and every tunable comes from
+    the world's own settings.
     """
     cfg = p.cfg
+    image = p.transfers.fetchables.get(image_fetchable).path
     return ExtractConfig(
-        image=p.transfers.fetchables.get(image_fetchable).path,
-        out_dir=p.dirs.world.generated,
+        image=image,
+        outputs=SketchOutputs.from_deliverables(p.transfers.deliverables, sketch=image.stem),
         class_config=class_config_from_input(cfg),
         xmin=cfg.get_float("grid.XMIN"),
         ymin=cfg.get_float("grid.YMIN"),

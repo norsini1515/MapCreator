@@ -504,10 +504,18 @@ def fill_outline_mask(
     save_step("10d - Final Land (computed)", land_mask, steps_dir)
     return land_mask
 
+def land_output_path(out_path: Path | None, land_path: Path | None) -> Path | None:
+    """Where the filled land mask goes: land_path, else beside the outline as <outline>_filled.png."""
+    if land_path is not None:
+        return land_path
+    return out_path.with_name(out_path.stem + "_filled.png") if out_path is not None else None
+
+
 def process_image(
         src_path: Path,
         out_path: Path|None=None,
         *,
+        land_path: Path | None = None,
         # Outline parameters (previously hardcoded defaults)
         contrast: float = 1.0,
         invert_lines: bool = True,
@@ -537,6 +545,10 @@ def process_image(
     Parameters mirror those of `trace_centerline_from_file` and `fill_outline_mask` so
     callers can adjust behavior without editing code.
 
+    out_path  : where to write the outline PNG (None: not written).
+    land_path : where to write the filled land mask PNG; None puts it beside
+                the outline as <outline>_filled.png.
+
     Returns
     -------
     land_mask : np.ndarray
@@ -561,8 +573,8 @@ def process_image(
         logger.setting_config("Detected binary source image (0/255); skipping extraction pipeline")
         #write file as-is anyway for next steps
         land_mask = (_gray_probe > 127) # 127 irrelevant threshold for binary image
-        if output_file and out_path is not None:
-            filled_out = out_path.with_name(out_path.stem + "_filled.png")
+        filled_out = land_output_path(out_path, land_path)
+        if output_file and filled_out is not None:
             filled_path = write_image(filled_out, bool_to_u8(land_mask), message="Saved binary land mask as-is")
         else:
             filled_path = None
@@ -602,8 +614,8 @@ def process_image(
             fill_dilate_iter=fill_dilate_iter,
             steps_dir=steps_dir,
         )
-        if output_file and out_path is not None:
-            filled_out = out_path.with_name(out_path.stem + "_filled.png")
+        filled_out = land_output_path(out_path, land_path)
+        if output_file and filled_out is not None:
             filled_path = write_image(filled_out, bool_to_u8(land_mask), message="Wrote filled land mask")
         else:
             filled_path = None

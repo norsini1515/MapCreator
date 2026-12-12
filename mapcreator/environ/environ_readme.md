@@ -10,7 +10,7 @@ from mapcreator.environ import init_pipeline_config
 
 p = init_pipeline_config("extract_sketch", process="extract-all")
 min_area = p.cfg.get_float("vectorize.MIN_AREA")
-out_dir  = p.dirs.world.generated                      # Path
+generated = p.dirs.world.generated                     # Path
 sketch   = p.transfers.fetchables.sketch_image.path    # newest matching file
 ```
 
@@ -181,8 +181,8 @@ fetchables:                       # inputs: must exist when the run starts
 
 deliverables:                     # outputs: written by the stage
   - name: class_raster
-    filename: "{schema}_class_map.tif"
-    location: "${dirs.world.generated}"
+    filename: "{schema}_class.tif"
+    location: "${stage.OUTPUT_DIR}/rasters"
 ```
 
 * **Fetchables resolve at build**, each bound to the newest matching file (by

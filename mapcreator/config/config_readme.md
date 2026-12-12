@@ -54,11 +54,29 @@ include:
   - ${WORLD_ROOT}/config/definitions/class_registry.yml
   - ${WORLD_ROOT}/config/definitions/class_run_scheme.yml
 
-fetchables:
+fetchables:                           # inputs: the newest matching file
   - name: sketch_image
     glob: "${sources.SKETCH_GLOB}"
     location: "${dirs.sources.sketches}"
+
+stage:
+  NAME: extract-sketch
+  OUTPUT_DIR: "${dirs.world.generated}/${stage.NAME}"
+
+deliverables:                         # outputs: every file the stage writes
+  - name: land_mask
+    filename: "{sketch}_land.png"
+    location: "${stage.OUTPUT_DIR}/masks"
+  - name: class_raster
+    filename: "{schema}_class.tif"
+    location: "${stage.OUTPUT_DIR}/rasters"
+  # ... outline, even_vectors, odd_vectors, labeled_vectors, steps
 ```
+
+**The stage file names every input and output.** The code asks for "the land
+mask path" and gets it from here; renaming or moving an output is a change to
+this file, not the code. `{sketch}` is the source file's name (no extension),
+`{schema}` each schema (base, terrain, climate). Each run overwrites the last.
 
 Later includes override earlier ones, and the stage file overrides them all.
 `WORLD_ROOT` is the chosen world's folder, handed in by the CLI; a local

@@ -1,32 +1,29 @@
+"""
+Write vector layers to disk.
+
+mapcreator.geo.exporters
+"""
+
 from pathlib import Path
 
-from mapcreator import log
 import geopandas as gpd
-import datetime
+
+from mapcreator import log
 
 logger = log.getLogger(__name__)
 
-def export_gdf(gdf: gpd.GeoDataFrame, path: Path, add_time_stamp: bool = False) -> Path:
-    """Write `gdf` as GeoJSON or a shapefile (by extension) and return the path written."""
-    if add_time_stamp:
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
-        path = path.with_name(f"{path.stem}_{timestamp}{path.suffix}")
-    
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ext = path.suffix.lower()
-    driver = "GeoJSON" if ext == ".geojson" else "ESRI Shapefile" if ext == ".shp" else None
-    
-    if not driver:
-        raise ValueError(f"Unsupported extension: {ext}")
-    gdf.to_file(path, driver=driver)
-    logger.debug(f"Wrote {len(gdf)} features to {path} ({driver})")
-    return path
+DRIVERS = {".geojson": "GeoJSON", ".shp": "ESRI Shapefile"}
 
-def export_gdfs(gdf_dict: dict[str, gpd.GeoDataFrame], out_dir: Path, add_time_stamp: bool = False) -> list[Path]:
-    """Write each frame as <out_dir>/<name>.geojson; return the paths written."""
-    out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
-    
-    return [
-        export_gdf(gdf, out_dir / f"{name}.geojson", add_time_stamp=add_time_stamp)
-        for name, gdf in gdf_dict.items()
-    ]
+
+def export_gdf(gdf: gpd.GeoDataFrame, path: Path) -> Path:
+    """
+    Write `gdf` to `path` (GeoJSON or a shapefile, by extension), creating its
+    folder and replacing any file already there. Returns the path written.
+    """
+    driver = DRIVERS.get(path.suffix.lower())
+    if driver is None:
+        raise ValueError(f"Unsupported extension {path.suffix!r}: use one of {sorted(DRIVERS)}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    gdf.to_file(path, driver=driver)
+    logger.info(f"Wrote {len(gdf)} features: {path}")
+    return path
