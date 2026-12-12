@@ -73,16 +73,22 @@ def _class_id_raster(
     class_col: str,
     class_to_id: Dict[str, int],
     dtype: str = "uint8",
-    verbose: bool = False,
 ):
-    """Rasterize GDF once into integer class ids."""
+    """Rasterize GDF once into integer class ids.
+
+    Each geometry's class name (class_col) is matched to an id, ignoring case
+    and surrounding spaces. A name with no id is burned as 0, with a warning.
+    """
     if gdf is None or gdf.empty:
         return np.zeros((height, width), dtype=dtype)
     # normalize mapping keys to handle case/spacing
     _map = {str(k).strip().lower(): int(v) for k, v in class_to_id.items()}
     
-    if verbose:
-        logger.info(f"Rasterizing {len(gdf)} geometries with class mapping: {_map}")
+    logger.debug(f"Rasterizing {len(gdf)} geometries with class mapping: {_map}")
+    names = {str(c).strip().lower() for c in gdf[class_col]}
+    unmatched = sorted(names - set(_map))
+    if unmatched:
+        logger.warn(f"Class name(s) with no id, burned as 0: {unmatched} (known: {sorted(_map)})")
 
     shapes = (
         (geom, _map.get(str(cls).strip().lower(), 0))

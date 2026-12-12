@@ -106,7 +106,7 @@ def extract_vector(
             even_base_gdf=even_gdf,
             odd_base_gdf=odd_gdf,
         )
-        export_gdfs(merged_vector_gdfs, out_dir / "labeled_vectors", verbose=tracing_cfg.verbose)
+        export_gdfs(merged_vector_gdfs, out_dir / "labeled_vectors")
         results.update({
             f"{section}_geojson": out_dir / "labeled_vectors" / f"{section}.geojson"
             for section in merged_vector_gdfs.keys()

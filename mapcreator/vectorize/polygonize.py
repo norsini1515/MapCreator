@@ -40,7 +40,7 @@ def _is_shell_of_parity(depth_val: int, build_even: bool) -> bool:
     """True if contour with depth_val should be treated as a shell for this build."""
     return (depth_val % 2 == 0) == build_even
 
-def _collect_holes_for_shell(i: int, tree: ContourTree, *, min_points: int, build_even: bool, verbose: bool|str):
+def _collect_holes_for_shell(i: int, tree: ContourTree, *, min_points: int, build_even: bool):
     """Collect immediate opposite-parity child rings for contour i."""
     holes: list[list[tuple[int, int]]] = []
     contours = tree.contours
@@ -50,17 +50,17 @@ def _collect_holes_for_shell(i: int, tree: ContourTree, *, min_points: int, buil
         if _is_shell_of_parity(depth[ch], build_even):
             continue
         if len(contours[ch]) >= min_points:
-            if verbose:
-                logger.info(f"Added hole contour {ch} with {len(contours[ch])} points")
             holes.append(_cnt_coords(contours[ch]))
     return holes
 
 def _repair_and_split(poly: Polygon, 
                       *, 
                       min_area: float, 
-                      verbose: bool|str = False
                       ) -> Iterator[Polygon]:
-    """Fix invalids via buffer(0), split multiparts, yield valid pieces >= min_area."""
+    """Fix invalids via buffer(0), split multiparts, yield valid pieces >= min_area.
+
+    Pieces still invalid, or smaller than min_area, are dropped.
+    """
     if (not poly.is_valid) or (poly.area < min_area):
         fixed = poly.buffer(0)
         if fixed.is_empty:
@@ -76,13 +76,8 @@ def _repair_and_split(poly: Polygon,
     for g in pieces:
         if g.is_valid and g.area >= min_area:
             yield g
-        elif verbose in (True, 'debug'):
-            # Only compute expensive message when verbose
-            try:
-                msg = explain_validity(g)
-            except Exception:
-                msg = "invalid geometry"
-            logger.warn(f"Skipped invalid piece: {msg}")
+        elif not g.is_valid:
+            logger.debug(f"Dropped invalid piece after repair: {explain_validity(g)}")
 
 def assemble_polygons(
     tree: ContourTree,
@@ -90,7 +85,6 @@ def assemble_polygons(
     build_even: bool = True,
     min_area: float = MIN_AREA,
     min_points: int = MIN_POINTS,
-    verbose: bool|str = False,
     include_depth: bool = True,
 ) -> list:
     
@@ -106,8 +100,6 @@ def assemble_polygons(
         Minimum polygon area.
     min_points : int
         Minimum vertex count in a ring.
-    verbose : bool|str
-        Print diagnostics for skipped geometries.
 
     Returns
     -------
@@ -123,33 +115,40 @@ def assemble_polygons(
     depth = tree.depth
     children = tree.children
 
-    if verbose in (True, 'debug'):
-        logger.setting_config(f"assemble_polygons(build_even={build_even}, min_area={min_area}, min_points={min_points})")
+    kind = "even" if build_even else "odd"
+    logger.debug(f"assemble_polygons: parity={kind} min_area={min_area} min_points={min_points}")
 
     # Note: we keep the return type flexible for backward compatibility.
     polys: list = []
+    shells = few_points = repaired = holes_total = 0
 
     for i, cnt in enumerate(contours):
         # keep only shells of the selected parity
         if not _is_shell_of_parity(depth[i], build_even):
             continue
+        shells += 1
 
         if len(cnt) < min_points:
-            #skip too-small contours
-            if verbose:
-                logger.warn(f"Skipped contour {i} with {len(cnt)} points (<{min_points})")
+            few_points += 1
             continue
 
         shell = _cnt_coords(cnt)
-        holes = _collect_holes_for_shell(i, tree, min_points=min_points, build_even=build_even, verbose=verbose)
+        holes = _collect_holes_for_shell(i, tree, min_points=min_points, build_even=build_even)
+        holes_total += len(holes)
         poly = Polygon(shell, holes)
+        if not poly.is_valid:
+            repaired += 1
 
-        for g in _repair_and_split(poly, min_area=min_area, verbose=verbose):
+        for g in _repair_and_split(poly, min_area=min_area):
             if include_depth:
                 polys.append((g, depth[i]))
             else:
                 polys.append(g)
 
+    logger.debug(
+        f"assemble_polygons: parity={kind} shells={shells} kept={len(polys)} "
+        f"too_few_points={few_points} repaired={repaired} holes={holes_total}"
+    )
     return polys
         
 def build_polygons_from_tree(
@@ -190,7 +189,6 @@ def build_polygons_from_tree(
         build_even=True,
         min_area=min_area,
         min_points=min_points,
-        verbose=tracing_cfg.verbose,
         include_depth=include_depth,
     )
 
@@ -200,7 +198,6 @@ def build_polygons_from_tree(
         build_even=False,
         min_area=min_area,
         min_points=min_points,
-        verbose=tracing_cfg.verbose,
         include_depth=include_depth,
     )
 
@@ -212,7 +209,6 @@ def compute_extent_polygon(
     odd_polys: list,
     tracing_cfg: ExtractConfig,
     *,
-    verbose: bool = False,
     include_depth: Literal[True],
 ) -> Tuple[Polygon | MultiPolygon, int]:
     ...
@@ -222,7 +218,6 @@ def compute_extent_polygon(
     odd_polys: list,
     tracing_cfg: ExtractConfig,
     *,
-    verbose: bool = False,
     include_depth: Literal[False] = ...,
 ) -> Polygon | MultiPolygon:
     ...
@@ -231,7 +226,6 @@ def compute_extent_polygon(
     even_polys: list,
     odd_polys: list,
     tracing_cfg: ExtractConfig,
-    verbose: bool = False,
     include_depth: bool = True,
 ) -> Any:
     
@@ -244,8 +238,6 @@ def compute_extent_polygon(
         Inland water polygons (odd-depth shells).
     tracing_cfg : ExtractConfig
         Configuration object containing image_shape and other parameters.
-    verbose : bool
-        Print diagnostics.
     include_depth : bool
         If True, return a tuple of (geometry, -1) where -1 is the assigned depth for extent/ocean.
     """
@@ -269,15 +261,14 @@ def compute_extent_polygon(
         subtract_geoms.append(unary_union(even_polys))
     if odd_polys:
         subtract_geoms.append(unary_union(odd_polys))
-    if verbose:
-        logger.info(f"Subtracting {len(subtract_geoms)} geometries from extent box")
-
     if subtract_geoms:
         subtract_union = unary_union(subtract_geoms)
         extent_poly = extent_poly.difference(subtract_union)
-        
-        if verbose:
-            logger.info(f"Computed extent polygon by subtracting {len(subtract_geoms)} geometries")
+
+    logger.debug(
+        f"Extent polygon: box {width}x{height} minus {len(even_polys or [])} even and "
+        f"{len(odd_polys or [])} odd polygons -> {extent_poly.geom_type}, area={extent_poly.area:.0f}"
+    )
     
     if include_depth:
         # Assign depth=-1 for the extent/ocean polygon
@@ -287,7 +278,6 @@ def compute_extent_polygon(
 
 def extract_polygons_from_binary(bin_img, 
                                  tracing_cfg: ExtractConfig, 
-                                 verbose: bool = False
                                  ) -> tuple[list, list]:
     """Convenience wrapper: from a binary land mask to even/odd polygons.
 
@@ -300,11 +290,7 @@ def extract_polygons_from_binary(bin_img,
     """
     from mapcreator.vectorize.contours import extract_contour_tree
 
-    tree = extract_contour_tree(bin_img > 0, verbose=verbose)
-    if verbose:
-        logger.info(f"Extracted contours: {len(tree.contours)}")
-        if tree.depth:
-            logger.info(f"Contour max tree depth: {max(tree.depth)}")
+    tree = extract_contour_tree(bin_img > 0)
 
     if not tree.contours:
         return [], []
@@ -326,29 +312,25 @@ def extract_polygons_from_binary(bin_img,
             even_polys=even_polys,
             odd_polys=odd_polys,
             tracing_cfg=tracing_cfg,
-            verbose=verbose,
             include_depth=True,
         )
         if not extent_poly.is_empty:
             odd_polys.append((extent_poly, extent_depth))
-            if verbose:
-                logger.info(f"Added extent polygon to odd set (depth={extent_depth})")
+            logger.debug(f"Added extent polygon to odd set (depth={extent_depth})")
 
     return even_polys, odd_polys
 
-def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, verbose: bool|str = False) -> gpd.GeoDataFrame:
+def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None) -> gpd.GeoDataFrame:
     """Convert a list of Shapely polygons (or (polygon, depth) tuples) to a GeoDataFrame."""
     from mapcreator.geo.gdf_tools import to_gdf
 
     # Support both tuples and plain geometries
     if polygons and isinstance(polygons[0], Polygon):
-        if verbose == 'debug':
-            logger.setting_config("polygons_to_vector: Detected list of Polygon geometries.") 
+        logger.debug("polygons_to_gdf: input is plain polygons")
         geoms = list(polygons)
         depths = [None] * len(geoms)
     elif polygons and isinstance(polygons[0], tuple) and len(polygons[0]) == 2:
-        if verbose == 'debug':
-            logger.setting_config("polygons_to_vector: Detected list of (polygon, depth) tuples.") 
+        logger.debug("polygons_to_gdf: input is (polygon, depth) tuples")
         geoms = [g for g, _ in polygons]
         depths = [_d for (_g, _d) in polygons]
     else:
@@ -366,9 +348,9 @@ def polygons_to_gdf(polygons, crs:str="EPSG:3857", affine_val:Affine|None=None, 
     
     if affine_val is not None and isinstance(affine_val, Affine):
         gdf = apply_affine_to_gdf(gdf, affine_val)
-        logger.info("Applied affine transformation to GeoDataFrame geometries.")
-    
-    logger.info(f"Converted {len(gdf)} polygons to GeoDataFrame with: CRS {gdf.crs}, shape {gdf.shape}")
+        logger.debug(f"Applied affine {tuple(round(v, 4) for v in affine_val[:6])} to {len(gdf)} geometries")
+
+    logger.info(f"Converted {len(gdf)} polygons to GeoDataFrame (CRS {gdf.crs})")
 
     return gdf
 
@@ -395,17 +377,16 @@ if __name__ == "__main__":
     _plot_contour_tree(tree)
     plt.show()
 
-    land_polys = assemble_polygons(tree, build_even=True, verbose=True)
-    water_polys = assemble_polygons(tree, build_even=False, verbose=True)
+    land_polys = assemble_polygons(tree, build_even=True)
+    water_polys = assemble_polygons(tree, build_even=False)
     print(f"Extracted {len(land_polys)} land polygons and {len(water_polys)} water polygons.")
 
     # Compute extent polygon using image dimensions
-    tracing_cfg = ExtractConfig(image_shape=img.shape[::-1], verbose=True, compute_extent_polygons=True)
+    tracing_cfg = ExtractConfig(image_shape=img.shape[::-1], compute_extent_polygons=True)
     extent_poly, extent_depth = compute_extent_polygon(
         even_polys=land_polys,
         odd_polys=water_polys,
         tracing_cfg=tracing_cfg,
-        verbose=True,
         include_depth=True,
     )
     if not extent_poly.is_empty:

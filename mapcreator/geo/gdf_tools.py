@@ -26,11 +26,13 @@ def _ensure_crs(gdf, crs):
     return gdf
 
 def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame], 
-               verbose:bool = False,
-               debug_plot_cool:str = "name"
+               plot_column: str | None = None,
             ) -> gpd.GeoDataFrame:
-    
-    """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS."""
+    """Merge multiple GeoDataFrames into one, ensuring non-empty and consistent CRS.
+
+    plot_column : plot the merged frame by this column with matplotlib (needs
+                  a display); None (default) plots nothing.
+    """
 
     if isinstance(gdfs, gpd.GeoDataFrame):
         gdfs = [gdfs]
@@ -39,26 +41,22 @@ def merge_gdfs(gdfs: gpd.GeoDataFrame|List[gpd.GeoDataFrame],
     
     valid_gdfs = [gdf for gdf in gdfs if not gdf.empty]
     crs=valid_gdfs[0].crs
-    if verbose:
-        logger.info(f"Merging {len(valid_gdfs)} GeoDataFrames into one with CRS {crs}.")
-        if len(valid_gdfs) < len(gdfs):
-              logger.warn(f"{len(valid_gdfs)}/{len(gdfs)} frames valid...")
+    if len(valid_gdfs) < len(gdfs):
+        logger.debug(f"Skipped {len(gdfs) - len(valid_gdfs)} empty frame(s) of {len(gdfs)}")
 
     merged_gdf = gpd.GeoDataFrame(
         pd.concat(valid_gdfs, ignore_index=True),
         crs=crs,
     )
 
-    if verbose:
-        from matplotlib import pyplot as plt
-        logger.info(f"Merged GDF: {len(merged_gdf)} features, CRS: {merged_gdf.crs}, shape {merged_gdf.shape}")
-        logger.info(f"Columns: {merged_gdf.columns.tolist()}\n")
+    logger.debug(f"Merged {len(valid_gdfs)} frames: {len(merged_gdf)} features, CRS {crs}, columns {merged_gdf.columns.tolist()}")
 
-        if debug_plot_cool not in merged_gdf.columns:
-            logger.warn(f"debug_plot_cool '{debug_plot_cool}' not in columns; defaulting to first column.")
-            debug_plot_cool = merged_gdf.columns[0]
-            
-        merged_gdf.plot(column=debug_plot_cool, legend=True)
+    if plot_column is not None:
+        from matplotlib import pyplot as plt
+        if plot_column not in merged_gdf.columns:
+            logger.warn(f"plot_column '{plot_column}' not in columns; using '{merged_gdf.columns[0]}'.")
+            plot_column = merged_gdf.columns[0]
+        merged_gdf.plot(column=plot_column, legend=True)
         plt.show()
 
     return merged_gdf

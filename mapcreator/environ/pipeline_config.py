@@ -185,6 +185,11 @@ class PipelineConfig:
         logger.info(f"log    : {log_path or 'console only'}")
         for key in sorted(env):
             logger.setting_config(f"env.{key} = {env[key]}")
+        # Config resolution ran before logging existed; record what it read now.
+        for i, source in enumerate(cfg.sources):
+            logger.debug(f"config file {i + 1}/{len(cfg.sources)}: {source}")
+        logger.debug(f"resolved config:\n{cfg}")
+        logger.debug(f"directory layout:\n{dirs}")
 
         # -- directories ------------------------------------------------------
         logger.process_step("Building directory layout")

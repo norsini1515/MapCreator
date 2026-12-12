@@ -264,6 +264,32 @@ logger.info("found 12 channels", depth=2)
 
 `depth` affects console and flat output only; the JSON record stays flat.
 
+### What goes at which level
+
+The level is the only switch: `-v` (or `run.VERBOSE: true`) turns on DEBUG.
+Code never checks a `verbose` flag before logging; it calls the method for
+the level it means and lets the logger filter.
+
+| Level | Use for | Examples |
+|-------|---------|----------|
+| `section`, `process_step` | where the run is | "Extracting vectors", "Building class rasters" |
+| `info`, `success` | milestones and results a user wants every run | a file written, a stage done, the input chosen |
+| `setting_config` | a setting the code is running with | thresholds, kernel sizes, the resolved ExtractConfig |
+| `debug` | why, and with what values | counts kept and dropped, the mapping used, the file read, the branch taken |
+| `warn` | something is off but the run continues | a class name with no id, an empty frame |
+| `error` / `exception` | the run can't continue | |
+
+Conventions for `debug`:
+
+- **One line, `key=value`**: `assemble_polygons: parity=even shells=212 kept=190 too_few_points=22`.
+- **Summaries, not floods.** Count per-contour or per-pixel events and log
+  the totals once; never one line per item in a loop over geometry or pixels.
+- **Cheap to skip.** The logger skips a call below its level before
+  formatting, but an argument built before the call (an f-string over a big
+  array) is still computed. Keep debug arguments to counts and small values.
+- **Not for display.** Anything that opens a window or plot has its own
+  option (`show_steps`, `plot_column`), separate from the level.
+
 ### `configure` options
 
 Call once, at the entry point.
@@ -366,6 +392,10 @@ default and the `FieldSpec` form.
 - A logger from `getLogger` alone prints nothing. Even a quick script needs
   one `configure` call.
 - With no `log_dir`, output is console only and is gone when the terminal is.
+- Anything logged before `configure` runs is dropped (the base logger only has
+  a `NullHandler` until then). In a run, that is config resolution and choosing
+  the world; `PipelineConfig.build` logs the files read and the resolved config
+  at DEBUG once logging is up. Buffering early records is in [TODOS.md](../../TODOS.md#log).
 
 ---
 
@@ -473,3 +503,5 @@ point here.
 
 - **One module per category**, added when the first decorator in that
   category is built. The package is empty for now; see Part 1, "Decorators".
+
+Open work: [TODOS.md, log](../../TODOS.md#log).

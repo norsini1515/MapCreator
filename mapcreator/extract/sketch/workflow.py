@@ -67,17 +67,17 @@ def _validate_output_dir_meta(
         ) -> Tuple[Path | None, bool]:
     """Validate output directory and determine whether to write outputs.
 
-    Outputs are written when `out_dir` is given. Without one, nothing is
-    written, even when verbose (the CLI always passes the world's generated/
-    folder). `test_data_default_subfolder` is kept for callers and unused.
+    Outputs are written when `out_dir` is given; without one, nothing is
+    written (the CLI always passes the world's generated/ folder).
+    `test_data_default_subfolder` is kept for callers and unused.
     """
     write_outputs = out_dir is not None
 
     if out_dir is not None:
         if isinstance(out_dir, str):
             out_dir = Path(out_dir).resolve()
-    elif tracing_cfg.verbose in (True, "info", "debug"):
-        logger.debug("No output directory given; intermediate outputs are not written.")
+    else:
+        logger.debug("No output directory given; outputs are not written.")
 
     return out_dir, write_outputs
 
@@ -105,9 +105,8 @@ def extract_image(
         Extract configuration for the pipeline run. If ``image_shape`` is
         missing, the image dimensions are detected and stored on this object.
     out_dir
-        Optional output directory for diagnostic PNGs. If omitted but
-        ``meta['verbose']`` requests output, a test‑data subfolder is chosen
-        automatically via ``_validate_output_dir_meta``.
+        Optional output directory for diagnostic PNGs; without one, nothing
+        is written.
     outline_suffix
         Suffix appended to the image stem for the outline PNG filename. The
         filled version uses the same stem with ``"_filled"`` appended.
@@ -120,7 +119,6 @@ def extract_image(
     """
     logger.process_step(f"Extracting land mask image from {image.name}...")
     
-    verbose = bool(tracing_cfg.verbose)
     out_dir, write_outputs = _validate_output_dir_meta(tracing_cfg, out_dir, 'extract_images')
 
     if write_outputs:
@@ -137,7 +135,7 @@ def extract_image(
     land_mask, _ = process_image(
         src_path=image,
         out_path=outline_path,
-        verbose=verbose,
+        show_steps=tracing_cfg.show_steps,
         output_file=write_outputs,
     )
 
@@ -170,8 +168,8 @@ def extract_vectors(
         and ``image_shape`` for transform and rasterization.
     out_dir
         Optional directory where intermediate vector outputs will be written.
-        When provided (or when ``meta['verbose']`` enables output), two
-        GeoJSON files are created: ``even.geojson`` and ``odd.geojson``.
+        When provided, two GeoJSON files are created under ``vectors/``:
+        ``even_<timestamp>.geojson`` and ``odd_<timestamp>.geojson``.
     add_parity
         If True, adds a ``parity`` column to each GeoDataFrame with values
         ``"even"`` and ``"odd"`` respectively.
@@ -188,7 +186,6 @@ def extract_vectors(
     ValueError
         If no even or odd polygons can be extracted from the binary image.
     """
-    verbose = tracing_cfg.verbose
     out_dir, write_outputs = _validate_output_dir_meta(tracing_cfg, out_dir, 'extract_vectors')
 
     if isinstance(img, Path):
@@ -213,9 +210,7 @@ def extract_vectors(
     
     if not even_polys or not odd_polys:
         raise ValueError("No even (land) or odd (water) polygons extracted; check input image and preprocessing settings.")
-    if verbose:
-        logger.info(f"Even (land-view) Polygons: {len(even_polys)}")
-        logger.info(f"Odd (water-view) Polygons: {len(odd_polys)}")
+    logger.debug(f"Polygons: even={len(even_polys)} odd={len(odd_polys)}")
     
     # Step 3: Classify and transform polygons to GeoDataFrames
     logger.process_step("Step 3: Defining even and odd polygon sets...")
@@ -235,15 +230,14 @@ def extract_vectors(
         even_path = out_dir / f"vectors/even.geojson"
         odd_path = out_dir / f"vectors/odd.geojson"
 
-        export_gdf(even_gdf, even_path, verbose=tracing_cfg.verbose, add_time_stamp=True)
-        export_gdf(odd_gdf, odd_path, verbose=tracing_cfg.verbose, add_time_stamp=True)
+        export_gdf(even_gdf, even_path, add_time_stamp=True)
+        export_gdf(odd_gdf, odd_path, add_time_stamp=True)
 
     return even_gdf, odd_gdf
 
 def label_vectors(
         gdf: gpd.GeoDataFrame,
         class_def: ClassDef,
-        verbose: bool = False,
     ) -> gpd.GeoDataFrame:
     """Attach class metadata columns to a vector layer.
 
@@ -259,9 +253,6 @@ def label_vectors(
         Definition of attributes to assign to every row in the
         output GeoDataFrame. Common keys include ``"class"`` and other
         semantic tags used downstream.
-    verbose
-        If True, emits a warning via the logging utilities when ``"class"`` is
-        missing from ``class_def`` and defaults it to ``"unknown"``.
 
     Returns
     -------
@@ -270,13 +261,9 @@ def label_vectors(
         corresponding constant values applied to all features.
     """
     classified_gdf = gdf.copy()
-
     for key, value in class_def.__dict__.items():
-        if verbose:
-            logger.info(f"Labeling geometries with '{key}': '{value}'")
-
         classified_gdf[key] = value
-
+    logger.debug(f"Labeled {len(classified_gdf)} geometries: {class_def.__dict__}")
     return classified_gdf
 
 def label_and_merge_by_section(
@@ -288,7 +275,6 @@ def label_and_merge_by_section(
     ) -> dict[str, gpd.GeoDataFrame]:
 
     merged_vector_gdfs: dict[str, gpd.GeoDataFrame] = {}
-    verbose = bool(tracing_cfg.verbose)
 
     if class_config is None:
         class_config = read_class_resolver_from_extract(tracing_cfg) 
@@ -300,14 +286,15 @@ def label_and_merge_by_section(
         even_id, even_def = class_config.resolve(section=section_classification, parity=even_parity)
         odd_id, odd_def = class_config.resolve(section=section_classification, parity=odd_parity)
         
-        if verbose:
-            logger.info(f"[{section_classification}] even -> {even_id} ({even_def.name})")
-            logger.info(f"[{section_classification}]  odd -> {odd_id} ({odd_def.name})")
+        logger.debug(
+            f"[{section_classification}] even -> {even_id} ({even_def.name}), "
+            f"odd -> {odd_id} ({odd_def.name})"
+        )
 
-        even_gdf = label_vectors(even_base_gdf.copy(), even_def, verbose=verbose)
-        odd_gdf = label_vectors(odd_base_gdf.copy(), odd_def, verbose=verbose)
-        
-        merged_vector_gdfs[section_classification] = merge_gdfs([even_gdf, odd_gdf], verbose=verbose)
+        even_gdf = label_vectors(even_base_gdf.copy(), even_def)
+        odd_gdf = label_vectors(odd_base_gdf.copy(), odd_def)
+
+        merged_vector_gdfs[section_classification] = merge_gdfs([even_gdf, odd_gdf])
     
     return merged_vector_gdfs
 
@@ -328,8 +315,6 @@ def extract_rasters(
       - GeoDataFrame: already-merged vectors; will rasterize once per section? (see below)
       - dict[str, GeoDataFrame]: pre-merged per-section vectors; rasterize each
     """
-    verbose = bool(tracing_cfg.verbose)
-
     out_dir, write_outputs = _validate_output_dir_meta(tracing_cfg, out_dir, 'extract_rasters')
     # Load class configuration once for this call
     if class_config is None:
@@ -362,8 +347,7 @@ def extract_rasters(
 
     elif isinstance(source, dict):
         # Already have per-section merged GeoDataFrames
-        if verbose:
-            logger.info(f"Using provided dict of {len(source)} merged GeoDataFrames for rasterization.")
+        logger.debug(f"Rasterizing {len(source)} given per-section GeoDataFrames: {sorted(source)}")
         merged_vector_gdfs = {k: v.copy() for k, v in source.items()}
 
     elif isinstance(source, gpd.GeoDataFrame):
@@ -403,9 +387,8 @@ def extract_rasters(
         class_mapping = {ddef.name: cid for cid, ddef in id_to_def.items()}
         color_mapping = {cid: ddef.color for cid, ddef in id_to_def.items()}
 
-        if verbose:
-            logger.info(f"[{section_name}] class_mapping={class_mapping}")
-            logger.info(f"[{section_name}] color_mapping={color_mapping}")
+        logger.debug(f"[{section_name}] class_mapping={class_mapping}")
+        logger.debug(f"[{section_name}] color_mapping={color_mapping}")
 
         raster_path = build_class_raster(
             merged_gdf,
@@ -443,15 +426,9 @@ def extract_all(
     """
     Run full extraction and write all vector + raster products.
     The full scope of the image to data pipeline.
-    Only writes if out_dir is specified or verbose mode is on.
+    Only writes if out_dir is specified.
     """
     logger.process_step(f"Starting full extraction pipeline for {image.name}...")
-    # print(tracing_cfg.verbose)
-    # print(bool(tracing_cfg.verbose))
-    verbose = bool(tracing_cfg.verbose)
-    if verbose:
-        logger.setting_config(f"Verbose mode is on.")
-        
     out_dir, write_outputs = _validate_output_dir_meta(tracing_cfg, out_dir, 'full_extraction')
     if write_outputs:
         logger.info(f"Output files will be written to {out_dir}")
@@ -464,8 +441,7 @@ def extract_all(
     class_config = read_class_resolver_from_extract(tracing_cfg)
     # Label per section and merge
     merged_vector_gdfs: dict[str, gpd.GeoDataFrame] = {}
-    if verbose:
-        logger.info(f"class_config.get_run_scheme_sections(): {class_config.get_run_scheme_sections()}")
+    logger.debug(f"Run scheme sections: {class_config.get_run_scheme_sections()}")
 
     logger.process_step("Labeling and merging vectors per section...")
     merged_vector_gdfs = label_and_merge_by_section(
@@ -476,7 +452,7 @@ def extract_all(
                             )
     
     if write_outputs and out_dir is not None:
-        export_gdfs(merged_vector_gdfs, out_dir / "vectors", verbose=tracing_cfg.verbose, add_time_stamp=True)
+        export_gdfs(merged_vector_gdfs, out_dir / "vectors", add_time_stamp=True)
     else:
         logger.warn("Outputs disabled (no out_dir and verbosity off); skipping rasterization.")
         raster_paths = {}

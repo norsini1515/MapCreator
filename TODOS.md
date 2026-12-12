@@ -13,12 +13,22 @@ Clean up the processing half before building color (Wonderdraft) extraction:
    code around.
 3. **Dead and duplicate code** ([extract](#extract), [vectorize](#vectorize),
    [geo](#geo)), including private helpers made public.
-4. **Tuning into config** and **split "verbose"** ([extract](#extract)).
+4. **Tuning into config** ([extract](#extract)).
 5. **Outputs as deliverables** ([extract](#extract)): one place names every
    output file.
 6. **Split the shared back half** ([extract](#extract)): source-specific
    front (image to masks), shared back (masks to labeled vectors to rasters).
 7. **Color extraction** on top of that seam.
+
+## log
+
+- Buffer records logged before `configure()` (config resolution, choosing
+  the world) and replay them into the console and the run log once logging
+  is up. Until then those messages are dropped; `PipelineConfig.build` logs
+  the files read and the resolved config at DEBUG afterwards.
+- Add DEBUG detail to the modules that still have little: `edits/`,
+  `environ/files_config.py` (each fetchable's candidates and the winner's
+  rank), `world/` decisions during a normal run.
 
 ## config
 
@@ -48,11 +58,10 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   radius, ...), and `trace_centerline_from_file` has different defaults for
   the same values. Move them to a `preprocess:` section in `tuning.yml`, read
   through `ExtractConfig`; this is also what the tuner will edit.
-- **Split "verbose".** It means three things today: the log level, opening
-  cv2 windows, and sometimes whether files are written. Separate them
-  (log level; a "save step images" option; writing outputs always).
-  `preprocess.show_step` opens windows, so a verbose run stalls without a
-  display; save step images instead of showing them.
+- **Step images.** `ExtractConfig.show_steps` (windows, off by default) has
+  no config key yet, and `show_step` saves images only when given an
+  `out_dir`, which no caller passes. Add a `sketch.SAVE_STEPS` setting that
+  writes each step's image to `generated/steps/` instead of showing it.
 - **Outputs as deliverables.** The workflow names its own files, deep in the
   code; vectors get timestamps while rasters overwrite. Declare outputs as
   deliverables in `stages/extract_sketch.yml` and name them in one place.
@@ -79,8 +88,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## geo
 
-- **Bug:** rasterizing matches class names (case-insensitive) back to ids;
-  an unmatched name silently becomes 0. Warn, or fail.
 - Two affine builders: `transform.pixel_affine` and
   `rasters._transform_from_extent`. Keep one.
 - `get_default_raster_class_config` and `make_class_rasters` have no callers.

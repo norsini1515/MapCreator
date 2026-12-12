@@ -22,6 +22,10 @@ import numpy as np
 from dataclasses import dataclass
 from typing import List, Tuple, Optional, Any, cast
 
+from mapcreator import log
+
+logger = log.getLogger(__name__)
+
 __all__ = [
     "ContourTree",
     "extract_contour_tree",
@@ -95,7 +99,7 @@ def _compute_children(hier: np.ndarray) -> List[List[int]]:
             child = hier[child, 0]  # next sibling
     return children
 
-def extract_contour_tree(mask: np.ndarray, verbose: bool = False) -> ContourTree:
+def extract_contour_tree(mask: np.ndarray, *, plot: bool = False) -> ContourTree:
     """
     Extract the full contour tree from a binary mask.
 
@@ -103,8 +107,8 @@ def extract_contour_tree(mask: np.ndarray, verbose: bool = False) -> ContourTree
     ----------
     mask : np.ndarray
         Binary-ish mask. Any nonzero is treated as foreground.
-    verbose : bool
-        If True, print diagnostics.
+    plot : bool
+        If True, draw the tree with matplotlib (needs a display).
     Returns
     -------
     ContourTree
@@ -129,10 +133,11 @@ def extract_contour_tree(mask: np.ndarray, verbose: bool = False) -> ContourTree
     kids = _compute_children(hier)
 
     tree = ContourTree(contours, hier, depths, kids)
-    
-    if verbose:
+    by_depth = np.bincount(np.asarray(depths)).tolist() if depths else []
+    logger.debug(f"Contour tree: {len(contours)} contours, max depth {max(depths)}, per depth {by_depth}")
+
+    if plot:
         _plot_contour_tree(tree)
-        # contour_tree_diagnostics(tree)
 
     return tree
 

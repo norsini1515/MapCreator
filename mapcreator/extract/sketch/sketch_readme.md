@@ -37,8 +37,10 @@ kernel, minimum stroke size, endpoint bridging radius). The module docstring in
 
 - Parity naming (odd/even) leaks into configs and the run scheme. It is the
   sketch flow's way of telling land from water by nesting depth.
-- `preprocess.show_step` opens OpenCV windows when verbose, so a verbose run
-  needs a display.
+- `-v` gives DEBUG logging: each preprocessing step's settings and a
+  one-line summary, polygon counts kept and dropped, the class mappings.
+  Step windows are a separate option, `ExtractConfig.show_steps` (off by
+  default, needs a display).
 - `python -m mapcreator.extract.sketch.preprocess <image>` prints an image's
   most common colors, a quick probe for writing color rules.
 - This flow predates the rebuild; the newer stages (color extraction, edits,

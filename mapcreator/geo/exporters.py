@@ -6,7 +6,8 @@ import datetime
 
 logger = log.getLogger(__name__)
 
-def export_gdf(gdf: gpd.GeoDataFrame, path: Path, verbose:bool|str=False, add_time_stamp:bool=False) -> None:
+def export_gdf(gdf: gpd.GeoDataFrame, path: Path, add_time_stamp: bool = False) -> Path:
+    """Write `gdf` as GeoJSON or a shapefile (by extension) and return the path written."""
     if add_time_stamp:
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
         path = path.with_name(f"{path.stem}_{timestamp}{path.suffix}")
@@ -17,17 +18,18 @@ def export_gdf(gdf: gpd.GeoDataFrame, path: Path, verbose:bool|str=False, add_ti
     
     if not driver:
         raise ValueError(f"Unsupported extension: {ext}")
-    if verbose in (True, "info", "debug"):
-        logger.process_step(f"Exporting GeoDataFrame to {path} using driver {driver}...")
-    
     gdf.to_file(path, driver=driver)
+    logger.debug(f"Wrote {len(gdf)} features to {path} ({driver})")
+    return path
 
-def export_gdfs(gdf_dict: dict[str, gpd.GeoDataFrame], out_dir: Path, verbose:bool|str=False, add_time_stamp:bool=False) -> None:
+def export_gdfs(gdf_dict: dict[str, gpd.GeoDataFrame], out_dir: Path, add_time_stamp: bool = False) -> list[Path]:
+    """Write each frame as <out_dir>/<name>.geojson; return the paths written."""
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     
-    for name, gdf in gdf_dict.items():
-        path = out_dir / f"{name}.geojson"
-        export_gdf(gdf, path, verbose=verbose, add_time_stamp=add_time_stamp)
+    return [
+        export_gdf(gdf, out_dir / f"{name}.geojson", add_time_stamp=add_time_stamp)
+        for name, gdf in gdf_dict.items()
+    ]
 
 if __name__ == "__main__":
     print(datetime.datetime.now().strftime("%m%d%Y_%H%M"))
