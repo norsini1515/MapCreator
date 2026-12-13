@@ -593,99 +593,122 @@ def land_output_path(out_path: Path | None, land_path: Path | None) -> Path | No
     return out_path.with_name(out_path.stem + "_filled.png") if out_path is not None else None
 
 
+# Tracing settings for sketches (process_image, outline_image). Override any of
+# them per call; the tuner will set them from config later.
+TRACE_SETTINGS: dict[str, Any] = {
+    "contrast": 1.0,
+    "invert_lines": True,
+    "gaussian_blur_ksize": 0,
+    "close_ksize": 0,
+    "pre_dilate_ksize": 2,
+    "pre_dilate_iter": 2,
+    "bridge_endpoints_radius": 8,
+    "bridge_max_links": 1,
+    "min_stroke_pixels": 2,
+    "prune_spurs": False,
+    "spur_iterations": 6,
+    "threshold_mode": "manual",
+    "manual_threshold": 112,
+    "threshold_offset": 0,
+}
+
+
+def read_source(src_path: Path, steps_dir: Path | None = None) -> np.ndarray:
+    """The source image, greyscale (and step 00 when saving steps)."""
+    gray = cv2.imread(str(src_path), cv2.IMREAD_GRAYSCALE)
+    if gray is None:
+        fail(logger, f"Failed to read source image {src_path}", ImportError)
+    save_step("00 - Source", gray, steps_dir)
+    logger.debug(f"Probe image shape: {gray.shape}")
+    return gray
+
+
+def outline_image(
+        src_path: Path,
+        *,
+        source: np.ndarray | None = None,
+        outline_path: Path | None = None,
+        steps_dir: Path | None = None,
+        **trace_overrides: Any,
+) -> np.ndarray:
+    """
+    The outline for a sketch (True: line): your hand-fixed outline when
+    `outline_path` is given (read_outline), else the sketch traced to its
+    centerline with TRACE_SETTINGS (plus `trace_overrides`). An edited outline
+    is just another input, so outlining it gives it back unchanged.
+
+    source : the sketch, greyscale, if already read (for its size).
+    """
+    if outline_path is not None:
+        shape = (source if source is not None else read_source(src_path)).shape
+        logger.info(f"Using your edited outline (tracing skipped): {outline_path}")
+        outline = read_outline(outline_path, shape)
+        save_step("10 - Final Outline (edited)", outline, steps_dir)
+        return outline
+    try:
+        _, outline = trace_centerline_from_file(
+            img_path=src_path, steps_dir=steps_dir, **(TRACE_SETTINGS | trace_overrides)
+        )
+    except Exception as e:
+        logger.error(f"Centerline export failed: {e}")
+        raise
+    return outline
+
+
 def process_image(
         src_path: Path,
-        out_path: Path|None=None,
+        out_path: Path | None = None,
         *,
         land_path: Path | None = None,
         land_point: tuple[int, int] | None = None,
         channels: ChannelJoin | None = None,
         outline_path: Path | None = None,
-        # Outline parameters (previously hardcoded defaults)
-        contrast: float = 1.0,
-        invert_lines: bool = True,
-        gaussian_blur_ksize: int = 0,
-        close_ksize: int = 0,
-        pre_dilate_ksize: int = 2,
-        pre_dilate_iter: int = 2,
-        bridge_endpoints_radius: int = 8,
-        bridge_max_links: int = 1,
-        min_stroke_pixels: int = 2,
-        prune_spurs: bool = False,
-        spur_iterations: int = 6,
-        threshold_mode: str = "manual",
-        manual_threshold: int | None = 112,
-        threshold_offset: int = 0,
         steps_dir: Path | None = None,
-        # Fill parameters
         fill_dilate_ksize: int = 1,
         fill_dilate_iter: int = 2,
-        # -------------------------
-        #output parameters
         output_file: bool = True,
+        **trace_overrides: Any,
+) -> tuple[np.ndarray, Path | None]:
+    """Process a drawn map image into its outline and filled land.
 
-) -> tuple[np.ndarray, Path|None]: #a land mask and path to filled image
-    """Process a drawn map image into a centerline outline and filled land.
+    out_path     : where to write the outline PNG (None: not written). With
+                   an edited outline, it is copied there unchanged; the edit
+                   itself is never written.
+    land_path    : where to write the filled land mask PNG; None puts it beside
+                   the outline as <outline>_filled.png.
+    land_point   : (x, y) of a pixel that should be land; if it comes out as
+                   water, the gaps letting the open water in are logged.
+    channels     : join ravines whose mouth is pinched shut to the open water.
+    outline_path : a hand-fixed outline to fill in place of tracing the sketch.
+    trace_overrides : tracing settings that differ from TRACE_SETTINGS.
 
-    Parameters mirror those of `trace_centerline_from_file` and `fill_outline_mask` so
-    callers can adjust behavior without editing code.
-
-    out_path   : where to write the outline PNG (None: not written).
-    land_path  : where to write the filled land mask PNG; None puts it beside
-                 the outline as <outline>_filled.png.
-    land_point : (x, y) of a pixel that should be land; if it comes out as
-                 water, the gaps letting the open water in are logged.
-    channels   : join ravines whose mouth is pinched shut to the open water.
-    outline_path : a hand-fixed outline to fill in place of tracing the sketch
-                 (read_outline); the traced outline isn't rewritten.
+    A source that is already black and white is taken as the land mask itself
+    (no outline, no fill).
 
     Returns
     -------
     land_mask : np.ndarray
         Boolean mask of filled land areas.
-    filled_path : Path
+    filled_path : Path | None
         Path to the written filled land mask image.
     """
     logger.process_step("Process drawn map image to outline and filled land arrays")
-
-    # Fast path: if src image is already binary (white land, black ocean),
-    # skip centerline tracing and treat it as the filled land mask.
     clear_steps(steps_dir)
-    try:
-        _gray_probe = cv2.imread(str(src_path), cv2.IMREAD_GRAYSCALE)
-        save_step("00 - Source", _gray_probe, steps_dir)
-    except Exception as e:
-        logger.error(f"Failed to read source image {src_path}: {e}")
-        raise ImportError(f"Failed to read source image {src_path}: {e}")
+    gray = read_source(src_path, steps_dir)
+    filled_out = land_output_path(out_path, land_path)
 
-    logger.debug(f"Probe image shape: {_gray_probe.shape if _gray_probe is not None else 'None'}")
-
-    if _gray_probe is not None and is_binary_image(_gray_probe):
+    if is_binary_image(gray):
         logger.setting_config("Detected binary source image (0/255); skipping extraction pipeline")
-        #write file as-is anyway for next steps
-        land_mask = (_gray_probe > 127) # 127 irrelevant threshold for binary image
-        filled_out = land_output_path(out_path, land_path)
+        land_mask = gray > 127
+        filled_path = None
         if output_file and filled_out is not None:
             filled_path = write_image(filled_out, bool_to_u8(land_mask), message="Saved binary land mask as-is")
-        else:
-            filled_path = None
         return land_mask, filled_path
 
-    if outline_path is not None:
-        logger.info(f"Using your edited outline (tracing skipped): {outline_path}")
-        outline = read_outline(outline_path, _gray_probe.shape)
-        save_step("10 - Final Outline (edited)", outline, steps_dir)
-    else:
-        outline = trace_and_write_outline(
-            src_path, out_path, output_file=output_file, steps_dir=steps_dir,
-            contrast=contrast, invert_lines=invert_lines, gaussian_blur_ksize=gaussian_blur_ksize,
-            close_ksize=close_ksize, pre_dilate_ksize=pre_dilate_ksize, pre_dilate_iter=pre_dilate_iter,
-            bridge_endpoints_radius=bridge_endpoints_radius, bridge_max_links=bridge_max_links,
-            min_stroke_pixels=min_stroke_pixels, prune_spurs=prune_spurs, spur_iterations=spur_iterations,
-            threshold_mode=threshold_mode, manual_threshold=manual_threshold, threshold_offset=threshold_offset,
-        )
+    outline = outline_image(src_path, source=gray, outline_path=outline_path, steps_dir=steps_dir, **trace_overrides)
+    if output_file and out_path is not None:
+        write_image(out_path, bool_to_u8(outline), message="Wrote outline")
 
-    #now fill land from the outline
     try:
         land_mask = fill_outline_mask(
             outline,
@@ -693,40 +716,18 @@ def process_image(
             fill_dilate_iter=fill_dilate_iter,
             steps_dir=steps_dir,
             land_point=land_point,
-            source=_gray_probe,
+            source=gray,
             channels=channels,
         )
-        filled_out = land_output_path(out_path, land_path)
-        if output_file and filled_out is not None:
-            filled_path = write_image(filled_out, bool_to_u8(land_mask), message="Wrote filled land mask")
-        else:
-            filled_path = None
     except Exception as e:
         logger.error(f"Fill from outline failed: {e}")
         raise
+    filled_path = None
+    if output_file and filled_out is not None:
+        filled_path = write_image(filled_out, bool_to_u8(land_mask), message="Wrote filled land mask")
 
     logger.success("Image processing complete.")
     return land_mask, filled_path
-
-
-def trace_and_write_outline(
-        src_path: Path,
-        out_path: Path | None,
-        *,
-        output_file: bool,
-        steps_dir: Path | None,
-        **trace_params: Any,
-) -> np.ndarray:
-    """Trace the sketch's centerline outline (True: line) and write it to `out_path` when writing."""
-    try:
-        outline_u8, outline = trace_centerline_from_file(img_path=src_path, steps_dir=steps_dir, **trace_params)
-        if output_file and out_path is not None:
-            write_image(out_path, outline_u8, message="Wrote centerline outline")
-    except Exception as e:
-        logger.error(f"Centerline export failed: {e}")
-        raise
-    return outline
-
 
 
 if __name__ == "__main__":

@@ -5,11 +5,13 @@ Sketch extraction. A black-and-white sketch holds two regions: inside and
 outside its outlines (land and water, plug and hole, even and odd). Everything
 is built from that one land mask:
 
-    sketch --land_mask--> mask --class_rasters--> one class raster per schema
-                                \\--polygon_sets--> even/odd polygons
-                                                  \\--labeled_vectors--> per schema
+    sketch --outline--> lines --land_mask--> mask --class_rasters--> one class raster per schema
+                                                  \\--polygon_sets--> even/odd polygons
+                                                                    \\--labeled_vectors--> per schema
 
-- land_mask        preprocess the sketch into a boolean mask (True: land)
+- outline          the sketch traced to 1px lines, or your edited outline
+                   (edits/outlines/), which is just another input
+- land_mask        fill the outline into a boolean mask (True: land)
 - class_rasters    per schema (base, terrain, climate), the run scheme picks
                    the class for each region: land -> its even id, water ->
                    its odd id. A lookup on the mask, so it is exact.
@@ -20,10 +22,21 @@ is built from that one land mask:
 Computing and writing are separate: each write_* function writes to the
 stage's deliverables (ExtractConfig.outputs) and returns what it wrote, or
 nothing when outputs is None. Each run overwrites the last.
+
+One function per command, each computing as far as it needs and writing only
+its own products:
+
+    extract_outline   outline PNG
+    extract_image     outline + land mask PNGs
+    extract_vectors   land mask + even/odd and labeled GeoJSON
+    extract_rasters   land mask + class rasters (.tif)
+    extract_all       outline + land mask + class rasters, and the vectors
+                      when sketch.WRITE_VECTORS is on (or vectors=True)
 """
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import geopandas as gpd
@@ -31,26 +44,49 @@ import numpy as np
 
 from mapcreator import log
 from mapcreator.config.models import ClassConfig, ClassDef, ExtractConfig, read_class_resolver_from_extract
-from mapcreator.extract.sketch.image_utils import detect_dimensions
+from mapcreator.extract.sketch.image_utils import bool_to_u8, detect_dimensions, is_binary_image, write_image
+from mapcreator.extract.sketch.preprocess import clear_steps, outline_image, process_image, read_source
 from mapcreator.geo.exporters import export_gdf
 from mapcreator.geo.gdf_tools import merge_gdfs
 from mapcreator.geo.rasters import write_class_raster
 from mapcreator.geo.transform import affine_from_meta
 from mapcreator.utils.errors import fail
 from mapcreator.vectorize.polygonize import extract_polygons_from_binary, polygons_to_gdf
-from .preprocess import process_image
 
 logger = log.getLogger(__name__)
 
 
 # -- the land mask ---------------------------------------------------------------
 
-def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
+def outline(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray | None:
+    """
+    The sketch's outline (True: line), written to the `outline` output when
+    outputs are set: your edited outline when there is one (passed through
+    unchanged), else the sketch traced. None, writing nothing, when the sketch
+    is already black and white (a land mask has no outline).
+    """
+    logger.process_step(f"Outlining {image.name}")
+    steps = tracing_cfg.steps_dir()
+    clear_steps(steps)
+    gray = read_source(image, steps)
+    if is_binary_image(gray):
+        logger.warning(f"{image.name} is already black and white, so it is read as the land mask: it has no outline.")
+        return None
+    edited = tracing_cfg.edited_outline()
+    if edited is not None:
+        warn_if_sketch_newer(image, edited)
+    lines = outline_image(image, source=gray, outline_path=edited, steps_dir=steps)
+    if tracing_cfg.outputs is not None:
+        write_image(tracing_cfg.outputs.outline, bool_to_u8(lines), message="Wrote outline")
+    return lines
+
+
+def land_mask(image: Path, tracing_cfg: ExtractConfig, *, write_outline: bool = True) -> np.ndarray:
     """
     Preprocess a sketch into its land mask (True: land, False: water).
 
     Writes the outline and the mask to the `outline` and `land_mask` outputs
-    when outputs are set, and the step images when save_steps is on. Sets
+    when outputs are set (the outline only with `write_outline`), and the step images when save_steps is on. Sets
     `tracing_cfg.image_shape` from the image if it isn't set. When the world
     has a hand-fixed outline (tracing_cfg.edited_outline()), fills that in
     place of tracing the sketch.
@@ -66,7 +102,7 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray:
         warn_if_sketch_newer(image, edited)
     mask, _ = process_image(
         src_path=image,
-        out_path=outputs.outline if outputs else None,
+        out_path=outputs.outline if outputs and write_outline else None,
         land_path=outputs.land_mask if outputs else None,
         land_point=tracing_cfg.land_point,
         channels=tracing_cfg.channels,
@@ -240,37 +276,93 @@ def write_labeled_vectors(labeled: dict[str, gpd.GeoDataFrame], tracing_cfg: Ext
 
 # -- the whole run ---------------------------------------------------------------
 
-def written_masks(tracing_cfg: ExtractConfig) -> dict[str, Path]:
+def start_outline_edit(image: Path, tracing_cfg: ExtractConfig, *, overwrite: bool = False) -> Path:
     """
-    The mask files land_mask() used and wrote (a black-and-white sketch has no
-    outline). With a hand-fixed outline, that is the outline listed, as read.
+    Trace the sketch afresh (ignoring any edit), write that outline, and copy it
+    to the edited-outline path (edits/outlines/) to fix by hand. Returns that
+    path. Fails when an edit exists and not `overwrite` (checked before any
+    tracing), or when the sketch is already black and white (no outline).
+    """
+    outputs = tracing_cfg.outputs
+    if outputs is None or outputs.edited_outline is None:
+        fail(logger, "The extract stage declares no edited_outline deliverable (stages/extract_sketch.yml).", KeyError)
+    edited = outputs.edited_outline
+    if edited.is_file() and not overwrite:
+        fail(logger, f"You already have an edited outline: {edited}. Pass --overwrite to start over from a fresh tracing.",
+             FileExistsError)
+    tracing_cfg.use_edited_outline = False
+    if outline(image, tracing_cfg) is None:
+        fail(logger, f"{image.name} has no outline to edit (it is already a land mask).", ValueError)
+    edited.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(outputs.outline, edited)
+    logger.info(f"Copied {outputs.outline} -> {edited}")
+    return edited
+
+
+def written_masks(tracing_cfg: ExtractConfig, *, outline: bool = True) -> dict[str, Path]:
+    """
+    The mask files land_mask() wrote (a black-and-white sketch has no outline).
+    `outline`: list the outline at all (False when the command didn't write it).
     """
     out = tracing_cfg.outputs
     if out is None:
         return {}
-    edited = tracing_cfg.edited_outline()
-    files = {"edited_outline": edited} if edited is not None else {"outline": out.outline}
+    files = {"outline": out.outline} if outline else {}
     files["land_mask"] = out.land_mask
     return {k: v for k, v in files.items() if v.is_file()}
 
 
-def extract_all(image: Path, tracing_cfg: ExtractConfig, *, vectors: bool = False) -> dict[str, Path]:
+def extract_outline(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """The outline PNG only (see outline())."""
+    lines = outline(image, tracing_cfg)
+    out = tracing_cfg.outputs
+    return {"outline": out.outline} if lines is not None and out is not None else {}
+
+
+def extract_image(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """The outline and land mask PNGs."""
+    land_mask(image, tracing_cfg)
+    return written_masks(tracing_cfg)
+
+
+def vectors_from_mask(mask: np.ndarray, tracing_cfg: ExtractConfig, cc: ClassConfig | None = None) -> dict[str, Path]:
+    """Write the even/odd polygons and the labeled polygons per schema; returns what was written."""
+    even, odd = polygon_sets(mask, tracing_cfg)
+    written = write_polygon_sets(even, odd, tracing_cfg)
+    labeled = write_labeled_vectors(labeled_vectors(even, odd, tracing_cfg, cc), tracing_cfg)
+    written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
+    return written
+
+
+def rasters_from_mask(mask: np.ndarray, tracing_cfg: ExtractConfig, cc: ClassConfig | None = None) -> dict[str, Path]:
+    """Write a class raster per schema; returns what was written."""
+    logger.process_step("Building class rasters")
+    rasters = write_class_rasters(class_rasters(mask, tracing_cfg, cc), tracing_cfg, cc)
+    return {f"{schema}_raster": path for schema, path in rasters.items()}
+
+
+def extract_vectors(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """The land mask, the even/odd polygons and the labeled polygons (no outline written)."""
+    mask = land_mask(image, tracing_cfg, write_outline=False)
+    return written_masks(tracing_cfg, outline=False) | vectors_from_mask(mask, tracing_cfg)
+
+
+def extract_rasters(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
+    """The land mask and a class raster per schema (no outline written)."""
+    mask = land_mask(image, tracing_cfg, write_outline=False)
+    return written_masks(tracing_cfg, outline=False) | rasters_from_mask(mask, tracing_cfg)
+
+
+def extract_all(image: Path, tracing_cfg: ExtractConfig, *, vectors: bool | None = None) -> dict[str, Path]:
     """
-    The land mask and the class rasters; with `vectors`, also the even/odd
+    The outline, land mask and class rasters; with `vectors` (default:
+    tracing_cfg.write_vectors, from sketch.WRITE_VECTORS), also the even/odd
     and labeled polygons. Returns every file written, keyed by what it is
     ("land_mask", "terrain_raster", "even_vectors", "terrain_vectors", ...).
     """
     cc = read_class_resolver_from_extract(tracing_cfg)
     mask = land_mask(image, tracing_cfg)
-    written = written_masks(tracing_cfg)
-
-    logger.process_step("Building class rasters")
-    rasters = write_class_rasters(class_rasters(mask, tracing_cfg, cc), tracing_cfg, cc)
-    written.update({f"{schema}_raster": path for schema, path in rasters.items()})
-
-    if vectors:
-        even, odd = polygon_sets(mask, tracing_cfg)
-        written.update(write_polygon_sets(even, odd, tracing_cfg))
-        labeled = write_labeled_vectors(labeled_vectors(even, odd, tracing_cfg, cc), tracing_cfg)
-        written.update({f"{schema}_vectors": path for schema, path in labeled.items()})
+    written = written_masks(tracing_cfg) | rasters_from_mask(mask, tracing_cfg, cc)
+    if tracing_cfg.write_vectors if vectors is None else vectors:
+        written.update(vectors_from_mask(mask, tracing_cfg, cc))
     return written

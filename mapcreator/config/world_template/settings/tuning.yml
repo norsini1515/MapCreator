@@ -10,7 +10,8 @@ vectorize:
 sketch:
   COMPUTE_EXTENT_POLYGONS: true       # build the ocean polygon (extent minus land)
   ADD_PARITY: true                    # tag polygons even/odd; false gives one classification
-  SAVE_STEPS: false                   # write each step's image to generated/extract-sketch/steps/ (or: --save-steps)
+  SAVE_STEPS: false
+  WRITE_VECTORS: false                # extract-all also writes the GeoJSON vectors (or: mapc extract-all --vectors)                   # write each step's image to generated/extract-sketch/steps/ (or: --save-steps)
   LAND_POINT: null                    # [x, y] of a pixel inside your main land; if it comes out as water,
                                       # the run reports where a coastline has a gap (or: --land-point x,y)
   JOIN_CHANNELS: false                # join ravines/fjords whose mouth is pinched shut in the drawing to the open water

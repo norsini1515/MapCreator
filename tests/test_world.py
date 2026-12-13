@@ -495,11 +495,10 @@ class TestCommands:
         masks = root / "generated" / "extract-sketch" / "masks"
         edited = root / "edits" / "outlines" / "sketch_1_outline.png"
 
-        assert self.invoke("edit-outline").exit_code != 0             # nothing traced yet
         assert self.invoke("extract-image").exit_code == 0
         assert (cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean() < 0.05   # flooded
 
-        assert self.invoke("edit-outline").exit_code == 0
+        assert self.invoke("edit-outline").exit_code == 0             # traces, then copies
         assert edited.is_file()
         outline = cv2.imread(str(edited), 0)
         cv2.circle(outline, (80, 30), 12, 255, -1)                    # close the gap, as in GIMP
@@ -516,3 +515,61 @@ class TestCommands:
         assert (cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean() < 0.05
         assert self.invoke("edit-outline").exit_code != 0             # won't clobber an edit
         assert self.invoke("edit-outline", "--overwrite").exit_code == 0
+
+
+    def test_each_command_writes_its_own_products(self, tmp_path):
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((120, 120), 225, dtype=np.uint8)
+        cv2.circle(img, (60, 60), 35, 40, 2)
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "sources" / "sketches" / "sketch_1.png"), img)
+        out = root / "generated" / "extract-sketch"
+
+        def produced(*args: str) -> list[str]:
+            import shutil
+            shutil.rmtree(out, ignore_errors=True)
+            result = self.invoke(*args)
+            assert result.exit_code == 0, result.output
+            return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+
+        rasters = ["rasters/base_class.tif", "rasters/climate_class.tif", "rasters/terrain_class.tif"]
+        vectors = ["vectors/even.geojson", "vectors/labeled/base.geojson", "vectors/labeled/climate.geojson",
+                   "vectors/labeled/terrain.geojson", "vectors/odd.geojson"]
+        assert produced("extract-outline") == ["masks/sketch_1_outline.png"]
+        assert produced("extract-image") == ["masks/sketch_1_land.png", "masks/sketch_1_outline.png"]
+        assert produced("extract-vector") == ["masks/sketch_1_land.png", *vectors]
+        assert produced("extract-raster") == ["masks/sketch_1_land.png", *rasters]
+        everything = ["masks/sketch_1_land.png", "masks/sketch_1_outline.png", *rasters]
+        assert produced("extract-all") == everything
+        assert produced("extract-all", "--vectors") == sorted(everything + vectors)
+        tuning = root / "config" / "settings" / "tuning.yml"
+        tuning.write_text(tuning.read_text().replace("WRITE_VECTORS: false", "WRITE_VECTORS: true"))
+        assert produced("extract-all") == sorted(everything + vectors)
+
+    def test_extract_outline_passes_an_edited_outline_through(self, tmp_path):
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        img = np.full((120, 120), 225, dtype=np.uint8)
+        cv2.circle(img, (60, 60), 35, 40, 2)
+        img[5, 5] = 200
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        sketch = root / "sources" / "sketches" / "sketch_1.png"
+        cv2.imwrite(str(sketch), img)
+        edited = root / "edits" / "outlines" / "sketch_1_outline.png"
+        edited.parent.mkdir(parents=True)
+        mine = np.zeros((120, 120), np.uint8)
+        cv2.rectangle(mine, (20, 20), (100, 100), 255, 1)
+        cv2.imwrite(str(edited), mine)
+        import os
+        os.utime(sketch, (1, 1))
+        assert self.invoke("extract-outline").exit_code == 0
+        written = cv2.imread(str(root / "generated" / "extract-sketch" / "masks" / "sketch_1_outline.png"), 0)
+        assert (written == mine).all()                                  # outline of an outline: itself

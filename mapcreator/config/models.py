@@ -263,6 +263,9 @@ class ExtractConfig:
     # (sketch.LAND_POINT, --land-point)
     land_point: tuple[int, int] | None = None
 
+    # extract-all also writes the vectors (sketch.WRITE_VECTORS, --vectors)
+    write_vectors: bool = False
+
     # use the hand-fixed outline (outputs.edited_outline) in place of tracing when
     # it exists (sketch.USE_EDITED_OUTLINE; --trace turns it off for one run)
     use_edited_outline: bool = True
@@ -409,6 +412,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
         land_point=parse_point(cfg.raw("sketch").get("LAND_POINT")),
         use_edited_outline=bool(cfg.raw("sketch").get("USE_EDITED_OUTLINE", True)),
+        write_vectors=bool(cfg.raw("sketch").get("WRITE_VECTORS", False)),
         channels=channel_rule(cfg),
     )
 

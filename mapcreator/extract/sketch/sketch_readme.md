@@ -38,7 +38,7 @@ If it comes out as water, the log names each gap's position (and saves a
 close-up, `steps/<sketch>/leak_1_x.._y...png`). Close it and run again, one of
 three ways:
 
-- **Edit the outline** (quickest): `mapc edit-outline` copies the traced
+- **Edit the outline** (quickest): `mapc edit-outline` traces the sketch and copies that
   outline to `edits/outlines/<sketch>_outline.png`. Close the gap there with
   a pencil (GIMP or any editor, same size; white lines on black or black on
   white both work). Every later run fills that outline instead of tracing the
@@ -89,11 +89,7 @@ sketch --land_mask--> mask --class_rasters--> a class raster per schema
    attached.
 
 Computing and writing are separate (`write_class_rasters`,
-`write_polygon_sets`, `write_labeled_vectors`), and `extract_all(image, cfg,
-vectors=False)` runs them: the mask and the rasters, plus the polygons with
-`vectors=True` (`mapc extract-all --vectors`).
-
-`extract_all` runs all four. Every output path comes from the stage's
+`write_polygon_sets`, `write_labeled_vectors`). Every output path comes from the stage's
 deliverables in `config/stages/extract_sketch.yml`, carried as
 `ExtractConfig.outputs` (a `SketchOutputs`); the code writes nowhere else.
 With `outputs=None`, nothing is written. Each run overwrites the last; rename
@@ -108,10 +104,22 @@ generated/extract-sketch/
   steps/     <sketch>/00_source.png, 01_grayscale.png, ...   (--save-steps)
 ```
 
-The commands write subsets: `extract-image` the masks; `extract-raster` the
-masks and rasters; `extract-vector` the masks and even/odd vectors (labeled
-ones too with `--build-labels`); `extract-all` the masks and rasters, and all
-vectors with `--vectors`.
+Each command runs the chain as far as it needs and writes only its own
+products (one `workflow.extract_*` function each):
+
+| Command | Writes |
+|---|---|
+| `extract-outline` | the outline |
+| `extract-image` | the outline and land mask (nothing geographic) |
+| `extract-vector` | the land mask, even/odd and labeled vectors |
+| `extract-raster` | the land mask and class rasters |
+| `extract-all` | the outline, land mask and class rasters; the vectors too with `--vectors` or `sketch.WRITE_VECTORS: true` |
+| `edit-outline` | a fresh tracing, copied to `edits/outlines/` for you to fix |
+
+The land mask comes with every command that fills land: it's the image to
+check a run by. "The outline" is the sketch traced, or your edited outline
+passed through unchanged: an edited outline is just another input, so
+outlining it gives it back.
 
 ## Tuning
 
