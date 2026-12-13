@@ -7,10 +7,109 @@ class rasters.
 
 | File             | Purpose |
 |------------------|---------|
-| `preprocess.py`  | image cleanup and centerline tracing: threshold, close gaps, skeletonize to a 1px outline, bridge endpoints, then land by region parity. Entry: `process_image(src_path, out_path, ...)` |
+| `preprocess.py`  | image cleanup and centerline tracing: threshold, close gaps, skeletonize to a 1px outline, bridge endpoints, then land by region parity. Entries: `outline_image` (trace, or read your outline), `process_image` (outline, then fill) |
 | `regions.py`     | land and water from the lines (region parity), and `find_leaks`: where a gap lets the open water in |
 | `image_utils.py` | small image helpers: binary checks, bool/uint8 conversion, `write_image`, `detect_dimensions` |
 | `workflow.py`    | the end-to-end sketch flow behind the `extract-*` commands |
+
+## Using it
+
+Everything runs on the current world (`mapc use <world>`, `MAPC_WORLD`, or
+`-w <world>` per run) and reads that world's settings: `config/settings/`
+`world.yml` (where the sketch is, the grid) and `tuning.yml` (`sketch:`
+section). A setting the template has and your world lacks is copied in, with
+a warning, on the next run.
+
+### Inputs
+
+Put the image in `sources/sketches/` with a name matching
+`sources.SKETCH_GLOB` (template: `sketch_*.png`; newest match wins). What
+happens next depends on what the image is:
+
+| Input | Read as | Outline | Fill, gap report, channels |
+|---|---|---|---|
+| A drawing (scan or photo, with greys) | lines to trace | traced | yes |
+| A drawing plus your edited outline in `edits/outlines/<sketch>_outline.png` | your outline (tracing skipped) | yours, passed through | yes |
+| A filled black-and-white land mask (white land, black water) | the land mask itself | none | no: used as is |
+
+**Not handled yet: a clean outline as the input.** Line art exported with
+hard, unsmoothed edges (pure black lines on white, no greys) looks black and
+white, so it's read as a land mask: the paper comes out as land. Line art
+with smooth (anti-aliased) edges has enough greys to be traced and works.
+Until there's a setting for it, keep the paper drawing as the input and use
+the edited outline for line art.
+
+### Commands
+
+Each command runs sketch, outline, land mask, then rasters or vectors, only
+as far as it needs, and writes only its own products to
+`generated/extract-sketch/`:
+
+| Command | Writes |
+|---|---|
+| `extract-outline` | the outline |
+| `extract-image` | the outline and land mask (nothing geographic) |
+| `extract-vector` | the land mask, even/odd and labeled vectors |
+| `extract-raster` | the land mask and class rasters |
+| `extract-all` | the outline, land mask and class rasters; the vectors too with `--vectors` or `sketch.WRITE_VECTORS: true` |
+| `edit-outline` | a fresh tracing, copied to `edits/outlines/` for you to fix |
+
+The land mask comes with every command that fills land: it's the image to
+check a run by. "The outline" is the sketch traced, or your edited outline
+passed through unchanged (outlining an outline gives it back).
+
+### Flags
+
+| Flag | On | Setting | Does |
+|---|---|---|---|
+| `-w`, `--world` | all | `MAPC_WORLD`, `mapc use` | which world |
+| `--save-steps` | all extract commands, `edit-outline` | `sketch.SAVE_STEPS` | write each step's image to `steps/<sketch>/` (cleared each run) |
+| `--land-point x,y` | all but `extract-outline` | `sketch.LAND_POINT` | a pixel that should be land; if it isn't, the gaps are reported |
+| `--trace` | all extract commands | `sketch.USE_EDITED_OUTLINE: false` | trace the sketch even if you have an edited outline |
+| `--vectors` | `extract-all` | `sketch.WRITE_VECTORS` | also write the vectors |
+| `--overwrite` | `edit-outline` | | replace your edited outline with a fresh tracing |
+| `--dry-run` | `extract-all` | | resolve and log the run, write nothing |
+| `-v`, `--verbose` | all | `run.VERBOSE` | DEBUG logging |
+| `-i`, `--inputs` | all | | a different stage file (default `stages/extract_sketch.yml`) |
+
+A flag applies to one run. It turns a setting on (`--land-point` replaces the
+point); it never turns off one set in the world's settings, except `--trace`.
+
+### Settings (`tuning.yml`, `sketch:`)
+
+| Setting | Default | Does |
+|---|---|---|
+| `SAVE_STEPS` | false | step images on every run |
+| `WRITE_VECTORS` | false | `extract-all` writes the vectors |
+| `LAND_POINT` | null | `[x, y]` checked on every run |
+| `JOIN_CHANNELS` | false | join pinched-shut ravines to the sea |
+| `CHANNEL_MAX_WIDTH` | 30 | px; wider water is a lake |
+| `CHANNEL_MAX_GAP` | 40 | px of line between a channel's end and the sea |
+| `CHANNEL_MIN_LENGTH_RATIO` | 4 | length/width; rounder water is a lake |
+| `USE_EDITED_OUTLINE` | true | use `edits/outlines/` when it exists |
+| `COMPUTE_EXTENT_POLYGONS` | true | add the open-water polygon to the vectors |
+| `ADD_PARITY` | true | tag polygons even/odd |
+
+`vectorize:` (`MIN_AREA`, `MIN_POINTS`) drops tiny polygons. The grid
+(`world.yml` `grid:`) sets the map's extent and CRS for rasters and vectors.
+Tracing settings (threshold, blur, bridging) live in code for now
+(`preprocess.TRACE_SETTINGS`); see [Tuning](#tuning).
+
+### To do X
+
+| To | Run |
+|---|---|
+| Look at a new sketch | `mapc extract-image --save-steps`, then open `masks/<sketch>_land.png` |
+| Find why the land came out tiny | `mapc extract-image --land-point x,y` (a pixel inside your land) |
+| Close a gap by hand | `mapc edit-outline`, fix `edits/outlines/<sketch>_outline.png` in GIMP, then any extract command |
+| Compare your edit with the raw tracing | add `--trace` (your edit is untouched) |
+| Start the edit over after redrawing | `mapc edit-outline --overwrite` |
+| Open ravines that read as lakes | `JOIN_CHANNELS: true`, then check the logged joins |
+| Get the class rasters | `mapc extract-raster` |
+| Get the GeoJSON | `mapc extract-vector` |
+| Get everything | `mapc extract-all --vectors` (or `WRITE_VECTORS: true`) |
+| See what a run would use | `mapc extract-all --dry-run` |
+| Work on another world | add `-w <world>`, or `mapc use <world>` |
 
 ## From lines to land
 
@@ -48,21 +147,24 @@ three ways:
   from the new tracing.
 - **Ink the sketch** and scan it again.
 - **Raise the bridging radius** (closes small gaps everywhere, and can make
-  new ones). Set `sketch.LAND_POINT: [1100, 900]` in the
-world's `tuning.yml` to check on every run. `steps/<sketch>/10b_regions_by_depth.png`
-shows how the regions were read (lighter is deeper).
+  new ones).
+
+Set `sketch.LAND_POINT: [1100, 900]` in the world's `tuning.yml` to check on
+every run. `steps/<sketch>/10b_regions_by_depth.png` shows how the regions
+were read (lighter is deeper).
 
 **A ravine whose mouth is pinched shut reads as a lake.** Where a ravine or
 fjord meets the sea, its two sides often run into the coast at one point, so
 the drawing has no opening and the ravine comes out as an enclosed lake. Set
 `sketch.JOIN_CHANNELS: true` in the world's `tuning.yml` to join these to the
 open water: any water region inside land no wider than `CHANNEL_MAX_WIDTH`
-(px), at least `CHANNEL_MIN_LENGTH_RATIO` times as long as it is wide, whose end reaches the open water along at most `CHANNEL_MAX_GAP` px of
-line is joined, and a channel is cut through that line. Each join is logged
-with its position (`Joined a channel (16px wide) to the open water at
+(px), at least `CHANNEL_MIN_LENGTH_RATIO` times as long as it is wide, whose
+end reaches the open water along at most `CHANNEL_MAX_GAP` px of line is
+joined, and a channel is cut through that line. Each join is logged with its
+position (`Joined a channel (16px wide, 5 piece(s)) to the open water at
 x=1243, y=375 ...`); check those spots. A narrow lake near the coast can be
-joined by mistake: lower the limits or raise the length ratio, or leave the setting off and open the
-mouths in the drawing. Regions under 4px wide are slivers between doubled pen
+joined by mistake: lower the limits or raise the length ratio, or leave the
+setting off and open the mouths in the drawing. Regions under 4px wide are slivers between doubled pen
 lines and are never joined.
 
 ## The workflow
@@ -74,11 +176,13 @@ A black-and-white sketch holds two regions, inside and outside its outlines
 one land mask:
 
 ```
-sketch --land_mask--> mask --class_rasters--> a class raster per schema
-                            \--polygon_sets--> even/odd polygons --labeled_vectors--> per schema
+sketch --outline--> lines --land_mask--> mask --class_rasters--> a class raster per schema
+                                              \--polygon_sets--> even/odd polygons --labeled_vectors--> per schema
 ```
 
-1. `land_mask(image, cfg)`: preprocess the sketch into a boolean mask (True: land).
+0. `outline(image, cfg)`: the sketch traced to 1px lines, or your edited
+   outline (an edited outline is just another input).
+1. `land_mask(image, cfg)`: fill the outline into a boolean mask (True: land).
 2. `class_rasters(mask, cfg)`: per schema (base, terrain, climate), land gets
    the run scheme's even class and water its odd class. A lookup on the mask,
    so the rasters match it pixel for pixel; no polygons involved.
@@ -104,28 +208,14 @@ generated/extract-sketch/
   steps/     <sketch>/00_source.png, 01_grayscale.png, ...   (--save-steps)
 ```
 
-Each command runs the chain as far as it needs and writes only its own
-products (one `workflow.extract_*` function each):
-
-| Command | Writes |
-|---|---|
-| `extract-outline` | the outline |
-| `extract-image` | the outline and land mask (nothing geographic) |
-| `extract-vector` | the land mask, even/odd and labeled vectors |
-| `extract-raster` | the land mask and class rasters |
-| `extract-all` | the outline, land mask and class rasters; the vectors too with `--vectors` or `sketch.WRITE_VECTORS: true` |
-| `edit-outline` | a fresh tracing, copied to `edits/outlines/` for you to fix |
-
-The land mask comes with every command that fills land: it's the image to
-check a run by. "The outline" is the sketch traced, or your edited outline
-passed through unchanged: an edited outline is just another input, so
-outlining it gives it back.
+What each command writes: see [Commands](#commands) above.
 
 ## Tuning
 
-Preprocessing is driven by parameters (threshold mode and offset, blur, close
-kernel, minimum stroke size, endpoint bridging radius). The module docstring in
-`preprocess.py` lists each one and what it does.
+Tracing is driven by parameters (threshold mode and offset, blur, close
+kernel, minimum stroke size, endpoint bridging radius), set in
+`preprocess.TRACE_SETTINGS`. The module docstring in `preprocess.py` lists
+each one and what it does. They aren't in `tuning.yml` yet (see TODOS.md).
 
 ## What to know before jumping in
 

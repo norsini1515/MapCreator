@@ -56,11 +56,18 @@ Clean up the processing half before building color (Wonderdraft) extraction:
 
 ## extract
 
-- **Tuning into config.** `preprocess.process_image` holds about 20 tuning
-  values as function defaults (manual threshold 112, dilate sizes, bridge
-  radius, ...), and `trace_centerline_from_file` has different defaults for
-  the same values. Move them to a `preprocess:` section in `tuning.yml`, read
-  through `ExtractConfig`; this is also what the tuner will edit.
+- **Tuning into config.** The tracing values now sit in one place,
+  `preprocess.TRACE_SETTINGS` (manual threshold 112, dilate sizes, bridge
+  radius, ...), but `trace_centerline_from_file` still has different defaults
+  for the same values. Move them to the `sketch:` section of `tuning.yml`
+  (or a `trace:` subsection), read through `ExtractConfig`; this is also what
+  the tuner will edit.
+- **A clean outline as the input.** Hard-edged line art (pure black lines on
+  white) passes the black-and-white check and is read as a land mask, so the
+  paper comes out as land. Add `sketch.SOURCE: auto | drawing | outline | land_mask`
+  (and a flag): `outline` reads the input with `read_outline` and skips
+  tracing; `auto` could tell an outline from a filled mask by how much of
+  the image is line (an outline is a few percent).
 - **Deliverables bookkeeping.** Outputs are named by the stage's
   deliverables, but the workflow doesn't call `produced()` on them, so
   `p.transfers.deliverables.resolved_items()` stays empty. A run report
