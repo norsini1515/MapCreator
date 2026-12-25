@@ -62,12 +62,6 @@ Clean up the processing half before building color (Wonderdraft) extraction:
   for the same values. Move them to the `sketch:` section of `tuning.yml`
   (or a `trace:` subsection), read through `ExtractConfig`; this is also what
   the tuner will edit.
-- **A clean outline as the input.** Hard-edged line art (pure black lines on
-  white) passes the black-and-white check and is read as a land mask, so the
-  paper comes out as land. Add `sketch.SOURCE: auto | drawing | outline | land_mask`
-  (and a flag): `outline` reads the input with `read_outline` and skips
-  tracing; `auto` could tell an outline from a filled mask by how much of
-  the image is line (an outline is a few percent).
 - **Deliverables bookkeeping.** Outputs are named by the stage's
   deliverables, but the workflow doesn't call `produced()` on them, so
   `p.transfers.deliverables.resolved_items()` stays empty. A run report
@@ -129,3 +123,10 @@ Not tasks yet; worth keeping in mind.
   in, what was made, counts kept and dropped, problems, and `lines()` for the
   console and the log. `InitReport`, an `ExtractReport` and others would build
   on it.
+
+## Completed
+
+- Line art as the input: `--outline` / `sketch.INPUT_IS_OUTLINE` reads the
+  input's lines instead of tracing (extract).
+- `extract-all` always writes the vectors (`--vectors` and
+  `sketch.WRITE_VECTORS` removed) (extract).

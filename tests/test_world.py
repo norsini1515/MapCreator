@@ -425,12 +425,6 @@ class TestCommands:
         out = root / "generated" / "extract-sketch"
         result = self.invoke("extract-all", "--world", "ettrial")
         assert result.exit_code == 0, result.output
-        assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
-            "masks/sketch_1_land.png", "masks/sketch_1_outline.png",
-            "rasters/base_class.tif", "rasters/climate_class.tif", "rasters/terrain_class.tif",
-        ]
-        result = self.invoke("extract-all", "--world", "ettrial", "--vectors")
-        assert result.exit_code == 0, result.output
         files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
         assert files == [
             "masks/sketch_1_land.png", "masks/sketch_1_outline.png",
@@ -440,7 +434,7 @@ class TestCommands:
             "vectors/odd.geojson",
         ]
         assert not [p for p in (root / "generated").iterdir() if p.is_file()]    # nothing loose in generated/
-        again = self.invoke("extract-all", "--world", "ettrial", "--vectors")    # a second run overwrites
+        again = self.invoke("extract-all", "--world", "ettrial")    # a second run overwrites
         assert again.exit_code == 0 and sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == files
 
     def test_extract_all_without_outputs_writes_nothing(self, tmp_path):
@@ -544,12 +538,8 @@ class TestCommands:
         assert produced("extract-image") == ["masks/sketch_1_land.png", "masks/sketch_1_outline.png"]
         assert produced("extract-vector") == ["masks/sketch_1_land.png", *vectors]
         assert produced("extract-raster") == ["masks/sketch_1_land.png", *rasters]
-        everything = ["masks/sketch_1_land.png", "masks/sketch_1_outline.png", *rasters]
-        assert produced("extract-all") == everything
-        assert produced("extract-all", "--vectors") == sorted(everything + vectors)
-        tuning = root / "config" / "settings" / "tuning.yml"
-        tuning.write_text(tuning.read_text().replace("WRITE_VECTORS: false", "WRITE_VECTORS: true"))
-        assert produced("extract-all") == sorted(everything + vectors)
+        everything = ["masks/sketch_1_land.png", "masks/sketch_1_outline.png", *rasters, *vectors]
+        assert produced("extract-all") == sorted(everything)
 
     def test_extract_outline_passes_an_edited_outline_through(self, tmp_path):
         import cv2
@@ -573,3 +563,43 @@ class TestCommands:
         assert self.invoke("extract-outline").exit_code == 0
         written = cv2.imread(str(root / "generated" / "extract-sketch" / "masks" / "sketch_1_outline.png"), 0)
         assert (written == mine).all()                                  # outline of an outline: itself
+
+
+    def test_outline_input_needs_the_flag(self, tmp_path):
+        """Hard-edged line art reads as a land mask unless marked with --outline."""
+        import cv2
+        import numpy as np
+        self.invoke("initialize", "Ettrial")
+        self.invoke("use", "Ettrial")
+        root = tmp_path / "map_data" / "Ettrial"
+        art = np.full((200, 200), 255, np.uint8)
+        cv2.circle(art, (100, 100), 60, 0, 2)                         # pure black line on white
+        (root / "sources" / "sketches").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "sources" / "sketches" / "sketch_1.png"), art)
+        masks = root / "generated" / "extract-sketch" / "masks"
+
+        def land_share() -> float:
+            return float((cv2.imread(str(masks / "sketch_1_land.png"), 0) > 127).mean())
+
+        assert self.invoke("extract-image").exit_code == 0
+        assert land_share() > 0.9                                      # the paper reads as land
+        result = self.invoke("extract-image", "--outline")
+        assert result.exit_code == 0, result.output
+        assert "Reading the input as an outline" in result.output
+        assert 0.2 < land_share() < 0.35                               # the circle is the land
+
+        warned = self.invoke("extract-outline")                        # no flag: no outline, a hint
+        assert warned.exit_code == 0 and "--outline" in warned.output
+        assert self.invoke("extract-outline", "--outline").exit_code == 0
+        written = cv2.imread(str(masks / "sketch_1_outline.png"), 0)
+        assert ((written > 127) == (art < 128)).all()                  # the lines, passed through
+
+        assert self.invoke("edit-outline", "--outline").exit_code == 0
+        edited = root / "edits" / "outlines" / "sketch_1_outline.png"
+        assert ((cv2.imread(str(edited), 0) > 127) == (art < 128)).all()
+
+        tuning = root / "config" / "settings" / "tuning.yml"
+        tuning.write_text(tuning.read_text().replace("INPUT_IS_OUTLINE: false", "INPUT_IS_OUTLINE: true"))
+        edited.unlink()
+        assert self.invoke("extract-image").exit_code == 0             # the setting does the same
+        assert 0.2 < land_share() < 0.35

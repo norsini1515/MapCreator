@@ -263,8 +263,9 @@ class ExtractConfig:
     # (sketch.LAND_POINT, --land-point)
     land_point: tuple[int, int] | None = None
 
-    # extract-all also writes the vectors (sketch.WRITE_VECTORS, --vectors)
-    write_vectors: bool = False
+    # the input is an outline (line art) to read as is, not a drawing to trace
+    # (sketch.INPUT_IS_OUTLINE, --outline)
+    input_is_outline: bool = False
 
     # use the hand-fixed outline (outputs.edited_outline) in place of tracing when
     # it exists (sketch.USE_EDITED_OUTLINE; --trace turns it off for one run)
@@ -279,6 +280,17 @@ class ExtractConfig:
             return None
         path = self.outputs.edited_outline
         return path if path.is_file() else None
+
+    def outline_file(self) -> Path | None:
+        """
+        The outline to read instead of tracing: your edited outline when there
+        is one (it's the hand fix), else the input itself when it is an outline
+        (input_is_outline), else None (trace the input).
+        """
+        edited = self.edited_outline()
+        if edited is not None:
+            return edited
+        return self.image if self.input_is_outline else None
 
     def steps_dir(self) -> Path | None:
         """Where step images go (the `steps` deliverable), or None when off or not writing."""
@@ -412,7 +424,7 @@ def extract_config_from_pipeline(p: PipelineConfig, *, image_fetchable: str = "s
         save_steps=cfg.get_bool("sketch.SAVE_STEPS"),
         land_point=parse_point(cfg.raw("sketch").get("LAND_POINT")),
         use_edited_outline=bool(cfg.raw("sketch").get("USE_EDITED_OUTLINE", True)),
-        write_vectors=bool(cfg.raw("sketch").get("WRITE_VECTORS", False)),
+        input_is_outline=bool(cfg.raw("sketch").get("INPUT_IS_OUTLINE", False)),
         channels=channel_rule(cfg),
     )
 

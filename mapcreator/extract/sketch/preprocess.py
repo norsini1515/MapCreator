@@ -632,16 +632,19 @@ def outline_image(
         **trace_overrides: Any,
 ) -> np.ndarray:
     """
-    The outline for a sketch (True: line): your hand-fixed outline when
-    `outline_path` is given (read_outline), else the sketch traced to its
-    centerline with TRACE_SETTINGS (plus `trace_overrides`). An edited outline
-    is just another input, so outlining it gives it back unchanged.
+    The outline for a sketch (True: line): the outline at `outline_path` when
+    given (your edited outline, or the input itself when it is line art), read
+    with read_outline; else the sketch traced to its centerline with
+    TRACE_SETTINGS (plus `trace_overrides`). Outlining an outline gives it back.
 
     source : the sketch, greyscale, if already read (for its size).
     """
     if outline_path is not None:
         shape = (source if source is not None else read_source(src_path)).shape
-        logger.info(f"Using your edited outline (tracing skipped): {outline_path}")
+        if outline_path == src_path:
+            logger.info(f"Reading the input as an outline (tracing skipped): {outline_path.name}")
+        else:
+            logger.info(f"Using your edited outline (tracing skipped): {outline_path}")
         outline = read_outline(outline_path, shape)
         save_step("10 - Final Outline (edited)", outline, steps_dir)
         return outline
@@ -663,6 +666,7 @@ def process_image(
         land_point: tuple[int, int] | None = None,
         channels: ChannelJoin | None = None,
         outline_path: Path | None = None,
+        input_is_outline: bool = False,
         steps_dir: Path | None = None,
         fill_dilate_ksize: int = 1,
         fill_dilate_iter: int = 2,
@@ -679,11 +683,14 @@ def process_image(
     land_point   : (x, y) of a pixel that should be land; if it comes out as
                    water, the gaps letting the open water in are logged.
     channels     : join ravines whose mouth is pinched shut to the open water.
-    outline_path : a hand-fixed outline to fill in place of tracing the sketch.
+    outline_path : an outline to fill in place of tracing the sketch (your
+                   edited outline, or src_path itself for line art).
+    input_is_outline : the input is line art: skip the black-and-white check
+                   that would otherwise read it as a land mask.
     trace_overrides : tracing settings that differ from TRACE_SETTINGS.
 
     A source that is already black and white is taken as the land mask itself
-    (no outline, no fill).
+    (no outline, no fill), unless input_is_outline.
 
     Returns
     -------
@@ -697,7 +704,7 @@ def process_image(
     gray = read_source(src_path, steps_dir)
     filled_out = land_output_path(out_path, land_path)
 
-    if is_binary_image(gray):
+    if not input_is_outline and is_binary_image(gray):
         logger.setting_config("Detected binary source image (0/255); skipping extraction pipeline")
         land_mask = gray > 127
         filled_path = None

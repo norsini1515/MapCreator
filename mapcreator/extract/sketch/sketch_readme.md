@@ -29,15 +29,15 @@ happens next depends on what the image is:
 | Input | Read as | Outline | Fill, gap report, channels |
 |---|---|---|---|
 | A drawing (scan or photo, with greys) | lines to trace | traced | yes |
-| A drawing plus your edited outline in `edits/outlines/<sketch>_outline.png` | your outline (tracing skipped) | yours, passed through | yes |
+| An outline (line art), with `--outline` or `sketch.INPUT_IS_OUTLINE: true` | its lines (tracing skipped) | the input, passed through | yes |
+| Either of those plus your edited outline in `edits/outlines/<sketch>_outline.png` | your outline (tracing skipped) | yours, passed through | yes |
 | A filled black-and-white land mask (white land, black water) | the land mask itself | none | no: used as is |
 
-**Not handled yet: a clean outline as the input.** Line art exported with
-hard, unsmoothed edges (pure black lines on white, no greys) looks black and
-white, so it's read as a land mask: the paper comes out as land. Line art
-with smooth (anti-aliased) edges has enough greys to be traced and works.
-Until there's a setting for it, keep the paper drawing as the input and use
-the edited outline for line art.
+**Line art has to be marked.** An outline with hard edges (pure black lines
+on white, no greys) looks black and white, so without `--outline` it's read
+as a land mask and the paper comes out as land. Either line color works with
+the flag (black on white or white on black). An edited outline still wins
+over the input's lines: it's your hand fix, and the log says which was used.
 
 ### Commands
 
@@ -51,12 +51,13 @@ as far as it needs, and writes only its own products to
 | `extract-image` | the outline and land mask (nothing geographic) |
 | `extract-vector` | the land mask, even/odd and labeled vectors |
 | `extract-raster` | the land mask and class rasters |
-| `extract-all` | the outline, land mask and class rasters; the vectors too with `--vectors` or `sketch.WRITE_VECTORS: true` |
-| `edit-outline` | a fresh tracing, copied to `edits/outlines/` for you to fix |
+| `extract-all` | everything: the outline, land mask, class rasters and vectors |
+| `edit-outline` | a fresh tracing (or, with `--outline`, the input's lines), copied to `edits/outlines/` for you to fix |
 
 The land mask comes with every command that fills land: it's the image to
-check a run by. "The outline" is the sketch traced, or your edited outline
-passed through unchanged (outlining an outline gives it back).
+check a run by. "The outline" is the sketch traced (the skeleton, gaps
+bridged), or an outline you gave it (your edit, or line art with
+`--outline`) passed through unchanged: outlining an outline gives it back.
 
 ### Flags
 
@@ -66,7 +67,7 @@ passed through unchanged (outlining an outline gives it back).
 | `--save-steps` | all extract commands, `edit-outline` | `sketch.SAVE_STEPS` | write each step's image to `steps/<sketch>/` (cleared each run) |
 | `--land-point x,y` | all but `extract-outline` | `sketch.LAND_POINT` | a pixel that should be land; if it isn't, the gaps are reported |
 | `--trace` | all extract commands | `sketch.USE_EDITED_OUTLINE: false` | trace the sketch even if you have an edited outline |
-| `--vectors` | `extract-all` | `sketch.WRITE_VECTORS` | also write the vectors |
+| `--outline` | all extract commands, `edit-outline` | `sketch.INPUT_IS_OUTLINE` | the input is line art: read its lines instead of tracing |
 | `--overwrite` | `edit-outline` | | replace your edited outline with a fresh tracing |
 | `--dry-run` | `extract-all` | | resolve and log the run, write nothing |
 | `-v`, `--verbose` | all | `run.VERBOSE` | DEBUG logging |
@@ -80,7 +81,7 @@ point); it never turns off one set in the world's settings, except `--trace`.
 | Setting | Default | Does |
 |---|---|---|
 | `SAVE_STEPS` | false | step images on every run |
-| `WRITE_VECTORS` | false | `extract-all` writes the vectors |
+| `INPUT_IS_OUTLINE` | false | the input is line art (an outline) |
 | `LAND_POINT` | null | `[x, y]` checked on every run |
 | `JOIN_CHANNELS` | false | join pinched-shut ravines to the sea |
 | `CHANNEL_MAX_WIDTH` | 30 | px; wider water is a lake |
@@ -107,7 +108,8 @@ Tracing settings (threshold, blur, bridging) live in code for now
 | Open ravines that read as lakes | `JOIN_CHANNELS: true`, then check the logged joins |
 | Get the class rasters | `mapc extract-raster` |
 | Get the GeoJSON | `mapc extract-vector` |
-| Get everything | `mapc extract-all --vectors` (or `WRITE_VECTORS: true`) |
+| Use line art you drew digitally | add `--outline` (or `INPUT_IS_OUTLINE: true`) |
+| Get everything | `mapc extract-all` |
 | See what a run would use | `mapc extract-all --dry-run` |
 | Work on another world | add `-w <world>`, or `mapc use <world>` |
 

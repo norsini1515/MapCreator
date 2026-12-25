@@ -30,8 +30,7 @@ its own products:
     extract_image     outline + land mask PNGs
     extract_vectors   land mask + even/odd and labeled GeoJSON
     extract_rasters   land mask + class rasters (.tif)
-    extract_all       outline + land mask + class rasters, and the vectors
-                      when sketch.WRITE_VECTORS is on (or vectors=True)
+    extract_all       outline + land mask + class rasters + vectors
 """
 
 from __future__ import annotations
@@ -61,21 +60,25 @@ logger = log.getLogger(__name__)
 def outline(image: Path, tracing_cfg: ExtractConfig) -> np.ndarray | None:
     """
     The sketch's outline (True: line), written to the `outline` output when
-    outputs are set: your edited outline when there is one (passed through
-    unchanged), else the sketch traced. None, writing nothing, when the sketch
-    is already black and white (a land mask has no outline).
+    outputs are set: your edited outline when there is one, else the input
+    itself when it is an outline (input_is_outline), both passed through
+    unchanged; else the sketch traced. None, writing nothing, when the input
+    is black and white and not marked as an outline (a land mask has no outline).
     """
     logger.process_step(f"Outlining {image.name}")
     steps = tracing_cfg.steps_dir()
     clear_steps(steps)
     gray = read_source(image, steps)
-    if is_binary_image(gray):
-        logger.warning(f"{image.name} is already black and white, so it is read as the land mask: it has no outline.")
+    if not tracing_cfg.input_is_outline and is_binary_image(gray):
+        logger.warning(
+            f"{image.name} is already black and white, so it is read as the land mask: it has no outline. "
+            "If it is line art, pass --outline (or set sketch.INPUT_IS_OUTLINE: true)."
+        )
         return None
     edited = tracing_cfg.edited_outline()
     if edited is not None:
         warn_if_sketch_newer(image, edited)
-    lines = outline_image(image, source=gray, outline_path=edited, steps_dir=steps)
+    lines = outline_image(image, source=gray, outline_path=tracing_cfg.outline_file(), steps_dir=steps)
     if tracing_cfg.outputs is not None:
         write_image(tracing_cfg.outputs.outline, bool_to_u8(lines), message="Wrote outline")
     return lines
@@ -88,8 +91,8 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig, *, write_outline: bool = 
     Writes the outline and the mask to the `outline` and `land_mask` outputs
     when outputs are set (the outline only with `write_outline`), and the step images when save_steps is on. Sets
     `tracing_cfg.image_shape` from the image if it isn't set. When the world
-    has a hand-fixed outline (tracing_cfg.edited_outline()), fills that in
-    place of tracing the sketch.
+    has a hand-fixed outline, or the input is line art (input_is_outline),
+    fills that outline in place of tracing (tracing_cfg.outline_file()).
     """
     logger.process_step(f"Extracting the land mask from {image.name}")
     outputs = tracing_cfg.outputs
@@ -106,7 +109,8 @@ def land_mask(image: Path, tracing_cfg: ExtractConfig, *, write_outline: bool = 
         land_path=outputs.land_mask if outputs else None,
         land_point=tracing_cfg.land_point,
         channels=tracing_cfg.channels,
-        outline_path=edited,
+        outline_path=tracing_cfg.outline_file(),
+        input_is_outline=tracing_cfg.input_is_outline,
         steps_dir=tracing_cfg.steps_dir(),
         output_file=outputs is not None,
     )
@@ -278,8 +282,9 @@ def write_labeled_vectors(labeled: dict[str, gpd.GeoDataFrame], tracing_cfg: Ext
 
 def start_outline_edit(image: Path, tracing_cfg: ExtractConfig, *, overwrite: bool = False) -> Path:
     """
-    Trace the sketch afresh (ignoring any edit), write that outline, and copy it
-    to the edited-outline path (edits/outlines/) to fix by hand. Returns that
+    Trace the sketch afresh (ignoring any edit; with input_is_outline, take the
+    input's lines instead), write that outline, and copy it to the
+    edited-outline path (edits/outlines/) to fix by hand. Returns that
     path. Fails when an edit exists and not `overwrite` (checked before any
     tracing), or when the sketch is already black and white (no outline).
     """
@@ -353,16 +358,14 @@ def extract_rasters(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
     return written_masks(tracing_cfg, outline=False) | rasters_from_mask(mask, tracing_cfg)
 
 
-def extract_all(image: Path, tracing_cfg: ExtractConfig, *, vectors: bool | None = None) -> dict[str, Path]:
+def extract_all(image: Path, tracing_cfg: ExtractConfig) -> dict[str, Path]:
     """
-    The outline, land mask and class rasters; with `vectors` (default:
-    tracing_cfg.write_vectors, from sketch.WRITE_VECTORS), also the even/odd
-    and labeled polygons. Returns every file written, keyed by what it is
+    Everything: the outline, land mask, class rasters, and the even/odd and
+    labeled polygons. Returns every file written, keyed by what it is
     ("land_mask", "terrain_raster", "even_vectors", "terrain_vectors", ...).
     """
     cc = read_class_resolver_from_extract(tracing_cfg)
     mask = land_mask(image, tracing_cfg)
     written = written_masks(tracing_cfg) | rasters_from_mask(mask, tracing_cfg, cc)
-    if tracing_cfg.write_vectors if vectors is None else vectors:
-        written.update(vectors_from_mask(mask, tracing_cfg, cc))
+    written.update(vectors_from_mask(mask, tracing_cfg, cc))
     return written

@@ -3,8 +3,7 @@
 Each command runs the chain sketch -> outline -> land mask -> rasters/vectors
 as far as it needs, and writes only its own products:
 
-- extract-all: outline, land mask, class rasters; the vectors too with
-  --vectors or sketch.WRITE_VECTORS
+- extract-all: outline, land mask, class rasters and vectors
 - extract-outline: the outline PNG
 - extract-image: the outline and land mask PNGs (nothing geographic)
 - extract-vector: the land mask, even/odd and labeled GeoJSON
@@ -62,22 +61,31 @@ TRACE_OPTION = typer.Option(
 )
 
 
+OUTLINE_OPTION = typer.Option(
+    False, "--outline",
+    help="The input is an outline (line art): read its lines instead of tracing (also: sketch.INPUT_IS_OUTLINE).",
+)
+
+
 def prepare(
     p: PipelineConfig,
     *,
     save_steps: bool = False,
     land_point: Optional[str] = None,
     trace: bool = False,
+    outline: bool = False,
 ) -> ExtractConfig:
     """The run's ExtractConfig, logged, with its output folder in place.
 
     save_steps : --save-steps; turns step images on for this run even when the
                  world's sketch.SAVE_STEPS is false (like -v and run.VERBOSE).
     trace      : --trace; ignore the edited outline for this run.
+    outline    : --outline; the input is line art, read as an outline.
     """
     tracing_cfg = extract_config_from_pipeline(p)
     tracing_cfg.save_steps = tracing_cfg.save_steps or save_steps
     tracing_cfg.use_edited_outline = tracing_cfg.use_edited_outline and not trace
+    tracing_cfg.input_is_outline = tracing_cfg.input_is_outline or outline
     if land_point:
         tracing_cfg.land_point = parse_point(land_point)
     log_extract_config(tracing_cfg)
@@ -99,18 +107,17 @@ def log_written(files: dict[str, Path]) -> None:
 @app.command("extract-all")
 def extract_all(
     inputs: str = inputs_option(STAGE),
-    vectors: bool = typer.Option(False, "--vectors", help="Also write the even/odd and labeled polygons (GeoJSON) (also: sketch.WRITE_VECTORS)."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Resolve the run, log it, and exit."),
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
     trace: bool = TRACE_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
-    """Everything: the outline, land mask and class rasters; the vectors too with --vectors or sketch.WRITE_VECTORS."""
+    """Everything: the outline, land mask, class rasters and vectors."""
     p = start_run(inputs, "extract-all", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
-    tracing_cfg.write_vectors = tracing_cfg.write_vectors or vectors
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace, outline=outline)
 
     if dry_run:
         for k, v in p.describe().items():
@@ -127,11 +134,12 @@ def extract_outline(
     world: Optional[str] = WORLD_OPTION,
     save_steps: bool = SAVE_STEPS_OPTION,
     trace: bool = TRACE_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The outline only (PNG): the sketch traced, or your edited outline passed through."""
     p = start_run(inputs, "extract-outline", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, trace=trace)
+    tracing_cfg = prepare(p, save_steps=save_steps, trace=trace, outline=outline)
 
     log_written(tracing_pipeline.extract_outline(tracing_cfg.image, tracing_cfg))
     logger.success("Outline extraction completed successfully!")
@@ -144,11 +152,12 @@ def extract_image(
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
     trace: bool = TRACE_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The outline and land mask (PNGs); nothing geographic."""
     p = start_run(inputs, "extract-image", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace, outline=outline)
 
     log_written(tracing_pipeline.extract_image(tracing_cfg.image, tracing_cfg))
     logger.success("Image extraction completed successfully!")
@@ -161,11 +170,12 @@ def extract_vector(
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
     trace: bool = TRACE_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask, the even/odd polygons and the polygons labeled per schema (GeoJSON)."""
     p = start_run(inputs, "extract-vector", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace, outline=outline)
 
     log_written(tracing_pipeline.extract_vectors(tracing_cfg.image, tracing_cfg))
     logger.success(f"Vector extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
@@ -178,11 +188,12 @@ def extract_raster(
     save_steps: bool = SAVE_STEPS_OPTION,
     land_point: Optional[str] = LAND_POINT_OPTION,
     trace: bool = TRACE_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """The land mask and a class raster per schema (.tif: base, terrain, climate)."""
     p = start_run(inputs, "extract-raster", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace)
+    tracing_cfg = prepare(p, save_steps=save_steps, land_point=land_point, trace=trace, outline=outline)
 
     log_written(tracing_pipeline.extract_rasters(tracing_cfg.image, tracing_cfg))
     logger.success(f"Raster extraction completed successfully! Outputs in: {output_root(tracing_cfg)}")
@@ -194,10 +205,11 @@ def edit_outline(
     world: Optional[str] = WORLD_OPTION,
     overwrite: bool = typer.Option(False, "--overwrite", help="Replace an edited outline you already have."),
     save_steps: bool = SAVE_STEPS_OPTION,
+    outline: bool = OUTLINE_OPTION,
     verbose: bool = VERBOSE_OPTION,
 ) -> None:
     """Trace the sketch and copy its outline into edits/outlines/ to fix by hand (e.g. close a gap in GIMP)."""
     p = start_run(inputs, "edit-outline", world=world, verbose=verbose)
-    tracing_cfg = prepare(p, save_steps=save_steps)
+    tracing_cfg = prepare(p, save_steps=save_steps, outline=outline)
     path = tracing_pipeline.start_outline_edit(tracing_cfg.image, tracing_cfg, overwrite=overwrite)
     logger.success(f"Edit this outline, then run any extract command: {path}")
